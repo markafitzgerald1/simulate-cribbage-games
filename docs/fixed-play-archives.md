@@ -17,13 +17,14 @@ against its independent pin. The solve release notes retain the population
 digest from the original prior job log.
 
 The protected job checks the handoff bytes and refuses an existing tag or
-release, including a draft. It checks the exact asset set and digests on the
-draft before publishing. The archive tags are write-once by workflow policy.
-Repository-wide release immutability is a maintainer decision that would
-affect the rolling `expected-play-points` release. If upload or verification
-leaves a draft, inspect its state and asset digests before deciding how to
-recover. A job re-run cannot publish. A fresh dispatch still refuses to
-overwrite the draft.
+release, including a draft. It creates the tag at the dispatch commit before
+drafting the release. It verifies the tag target, exact asset set, and digests
+before and after publication. The workflow only creates archive tags. Other
+writers can change them unless repository rules protect them. Repository-wide
+release immutability would also affect the rolling `expected-play-points`
+release. If an attempt leaves a tag or draft, inspect the tag target and any
+draft and asset digests before deciding how to recover. A job re-run cannot
+publish. A fresh dispatch still refuses the existing tag or draft.
 
 The bundle release contains `fixed-play-policy-inputs.zip`. To measure from
 it, choose `input_source: archive` when dispatching `measure-fixed-play.yml`.

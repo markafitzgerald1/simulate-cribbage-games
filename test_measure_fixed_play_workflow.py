@@ -170,7 +170,8 @@ class MeasureFixedPlayWorkflowTest(unittest.TestCase):
             stub = root / "gh"
             stub.write_text(
                 "#!/bin/sh\n"
-                '[ "$*" = "release download fixed-play-policy-inputs-42 --repo o/r'
+                "touch download-called\n"
+                '[ "$*" = "release download fixed-play-policy-inputs-$RUN_ID --repo o/r'
                 ' --pattern fixed-play-policy-inputs.zip" ] || exit 1\n'
                 "cp fixture.zip fixed-play-policy-inputs.zip\n"
             )
@@ -193,6 +194,15 @@ class MeasureFixedPlayWorkflowTest(unittest.TestCase):
                 )
             )
             command = ["bash", "-eo", "pipefail", "-c", step["run"]]
+            invalid_run = subprocess.run(
+                command,
+                cwd=root,
+                env={**env, "RUN_ID": "0"},
+                capture_output=True,
+                check=False,
+            )
+            self.assertNotEqual(invalid_run.returncode, 0)
+            self.assertFalse((root / "download-called").exists())
             with zipfile.ZipFile(archive, "a") as bundle:
                 bundle.writestr("changed", "unexpected")
             self.assertNotEqual(

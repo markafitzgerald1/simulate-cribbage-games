@@ -21,7 +21,8 @@ case "$1" in
     ;;
   *) exit 1 ;;
 esac
-[[ "$run" =~ ^[1-9][0-9]*$ ]]
+# Bash 3.2 does not honor errexit for a failed [[ ... ]] command.
+[[ "$run" =~ ^[1-9][0-9]*$ ]] || exit 1
 endpoint="repos/$GITHUB_REPOSITORY/actions"
 gh api "$endpoint/runs/$run" |
   jq -e --arg path ".github/workflows/$source.yml" --arg repo "$GITHUB_REPOSITORY" '
@@ -33,7 +34,7 @@ mkdir archive
   printf 'Original Actions ZIPs from [%s run %s](https://github.com/%s/actions/runs/%s).\n\n' \
     "$source" "$run" "$GITHUB_REPOSITORY" "$run"
   while read -r artifact name digest; do
-    [[ "$artifact" =~ ^[1-9][0-9]*$ && "$name" =~ ^[a-z0-9-]+$ && "$digest" =~ ^[a-f0-9]{64}$ ]]
+    [[ "$artifact" =~ ^[1-9][0-9]*$ && "$name" =~ ^[a-z0-9-]+$ && "$digest" =~ ^[a-f0-9]{64}$ ]] || exit 1
     gh api "$endpoint/artifacts/$artifact" |
       jq -e --arg name "$name" --arg digest "sha256:$digest" --argjson run "$run" '
         .name == $name and .digest == $digest and .expired == false and .workflow_run.id == $run' >&2
@@ -44,19 +45,21 @@ mkdir archive
   done <<< "$rows"
 } > archive/provenance.md
 
-cd archive
-sha256sum -c ZIP-SHA256SUMS
-if [[ "$1" == bundle ]]; then
-  actual="$(unzip -p fixed-play-policy-inputs.zip policy.json | sha256sum)"
-  [[ "${actual%% *}" == "$manifest" ]]
-  printf '\nCommitted policy manifest SHA-256 %s.\n' "$manifest" >> provenance.md
-else
-  population=a956301cc916cfbf147dd14bff12dc0d3cf29b006a29eda2da7460bb178d12bf
-  actual="$(unzip -p cfr-prior.zip population.json | sha256sum)"
-  [[ "${actual%% *}" == "$population" ]]
-  printf '\nAttempt 1 prior job 138204281821 logged population.json SHA-256 %s.\n' \
-    "$population" >> provenance.md
-fi
-sha256sum ZIP-SHA256SUMS provenance.md > SHA256SUMS
-checksum="$(sha256sum SHA256SUMS)"
+(
+  cd archive
+  sha256sum -c ZIP-SHA256SUMS
+  if [[ "$1" == bundle ]]; then
+    actual="$(unzip -p fixed-play-policy-inputs.zip policy.json | sha256sum)"
+    [[ "${actual%% *}" == "$manifest" ]] || { echo 'policy.json digest mismatch' >&2; exit 1; }
+    printf '\nCommitted policy manifest SHA-256 %s.\n' "$manifest" >> provenance.md
+  else
+    population=a956301cc916cfbf147dd14bff12dc0d3cf29b006a29eda2da7460bb178d12bf
+    actual="$(unzip -p cfr-prior.zip population.json | sha256sum)"
+    [[ "${actual%% *}" == "$population" ]] || { echo 'population.json digest mismatch' >&2; exit 1; }
+    printf '\nAttempt 1 prior job 138204281821 logged population.json SHA-256 %s.\n' \
+      "$population" >> provenance.md
+  fi
+  sha256sum ZIP-SHA256SUMS provenance.md > SHA256SUMS
+)
+checksum="$(sha256sum archive/SHA256SUMS)"
 printf 'tag=%s\nchecksums=%s\n' "$tag" "${checksum%% *}" >> "$GITHUB_OUTPUT"

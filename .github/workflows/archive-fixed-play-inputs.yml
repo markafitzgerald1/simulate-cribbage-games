@@ -90,7 +90,7 @@ jobs:
           TAG: ${{ needs.verify.outputs.tag }}
           CHECKSUMS: ${{ needs.verify.outputs.checksums }}
         run: |
-          printf '%s  SHA256SUMS\n' "$CHECKSUMS" | sha256sum -c /dev/stdin
+          printf '%s  SHA256SUMS\n' "$CHECKSUMS" | sha256sum -c -
           sha256sum -c SHA256SUMS
           sha256sum -c ZIP-SHA256SUMS
           # Check tags and releases, including drafts, before creating anything.
@@ -98,17 +98,28 @@ jobs:
             jq -e --arg ref "refs/tags/$TAG" 'all(.[]; .ref != $ref)'
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases" |
             jq -e --arg tag "$TAG" 'all(.[][]; .tag_name != $tag)'
+          # Reserve the ref before drafting. A concurrent creation fails here.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" > /dev/null
+          check_tag() {
+            gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" |
+              jq -e --arg ref "refs/tags/$TAG" --arg sha "$GITHUB_SHA" \
+                '.ref == $ref and .object.type == "commit" and .object.sha == $sha'
+          }
           assets=()
           while read -r _ file; do assets+=("$file"); done < ZIP-SHA256SUMS
           gh release create "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --title "$TAG" --notes-file provenance.md \
+            --verify-tag --target "$GITHUB_SHA" --title "$TAG" --notes-file provenance.md \
             --draft --prerelease --latest=false
           id="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases" |
             jq -er --arg tag "$TAG" '[.[][] | select(.tag_name == $tag and .draft)] |
               if length == 1 then .[0].id else error("expected one draft") end')"
           gh api "repos/$GITHUB_REPOSITORY/releases/$id" |
+            jq -e --arg tag "$TAG" 'select(.tag_name == $tag and .draft == true and .prerelease == true)' |
             bash ../scripts/check_crib_release_assets.sh ZIP-SHA256SUMS
+          check_tag
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$id" \
             -F draft=false -f make_latest=false |
-            jq -e --arg tag "$TAG" 'select(.tag_name == $tag and .draft == false and .prerelease)' |
+            jq -e --arg tag "$TAG" 'select(.tag_name == $tag and .draft == false and .prerelease == true)' |
             bash ../scripts/check_crib_release_assets.sh ZIP-SHA256SUMS
+          check_tag
