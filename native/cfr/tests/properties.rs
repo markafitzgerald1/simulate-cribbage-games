@@ -78,15 +78,27 @@ fn averages(menus: &Menus, solver: &Solver, mass: &[f64], rounded: &[u16]) -> Te
         };
         distribution(&probabilities)?;
 
-        // The solver exposes raw weights. Its actual normalization is inside
-        // rounded(), whose largest-remainder rounding moves each entry by
-        // at most one unit from the pre-round probability.
+        // The saved row must keep all its units. If two rounding errors
+        // differ by more than one unit, moving a unit from the most
+        // over-rounded entry to the most under-rounded one reduces error.
         let units = &rounded[slots];
+        prop_assert_eq!(
+            units.iter().copied().map(u32::from).sum::<u32>(),
+            POLICY_UNITS,
+            "rounded units in menu {}",
+            menu
+        );
+        let mut lowest_error = f64::INFINITY;
+        let mut highest_error = f64::NEG_INFINITY;
         for (&probability, &entry) in probabilities.iter().zip(units) {
-            prop_assert!(
-                (probability * f64::from(POLICY_UNITS) - f64::from(entry)).abs() <= 1.0 + TOLERANCE
-            );
+            let error = f64::from(entry) - probability * f64::from(POLICY_UNITS);
+            lowest_error = lowest_error.min(error);
+            highest_error = highest_error.max(error);
         }
+        prop_assert!(
+            highest_error - lowest_error <= 1.0 + TOLERANCE,
+            "rounding errors in menu {menu} range from {lowest_error} to {highest_error}"
+        );
     }
     Ok(())
 }
@@ -95,35 +107,47 @@ fn averages(menus: &Menus, solver: &Solver, mass: &[f64], rounded: &[u16]) -> Te
 fn generated_cfr_menus_have_distributions() {
     let single_thread = rayon::ThreadPoolBuilder::new().num_threads(1);
     let pool = single_thread.build().unwrap();
-    let deals = (hands::<3>(), prop::array::uniform2(1u64..20));
-    runner(8, 248)
-        .run(&deals, |([pone, first, second], weights)| {
-            let small = build_game(&[pone], &[first, second], |_, dealer| weights[dealer]);
-            let game = small.game();
-            let menus = game.menus;
-            prop_assert!(!menus.is_empty());
-            let zeros = vec![0.0; usize::try_from(menus.actions).unwrap()];
-            let mut solver = Solver::new(&game, zeros.clone(), zeros);
+    let check = |(deal @ [pone, first, second], weights): ([Cards; 3], [u64; 2])| {
+        let small = build_game(&[pone], &[first, second], |_, dealer| weights[dealer]);
+        let game = small.game();
+        let menus = game.menus;
+        // Each seat can choose between all its ranks on its first turn.
+        let forced_only = deal.iter().all(|hand| hand[0] == hand[3]);
+        prop_assert_eq!(menus.is_empty(), forced_only);
+        let zeros = vec![0.0; usize::try_from(menus.actions).unwrap()];
+        let mut solver = Solver::new(&game, zeros.clone(), zeros);
+        current_strategy(menus, &solver.sigma)?;
+        let mut mass = vec![0.0; menus.len()];
+        let trees = SmallTrees(&small.trees);
+        for iteration in 1..=3 {
+            pool.install(|| solver.update(&game, &trees, 0, iteration));
             current_strategy(menus, &solver.sigma)?;
-            let mut mass = vec![0.0; menus.len()];
-            let trees = SmallTrees(&small.trees);
-            for iteration in 1..=3 {
-                pool.install(|| solver.update(&game, &trees, 0, iteration));
-                current_strategy(menus, &solver.sigma)?;
-                // Dealer has yet to update, so this is the strategy for both
-                // seats that contributes to the average in this iteration.
-                add_average_mass(menus, &solver.sigma, f64::from(iteration), &mut mass);
-                pool.install(|| solver.update(&game, &trees, 1, iteration));
-                current_strategy(menus, &solver.sigma)?;
-                averages(menus, &solver, &mass, &solver.rounded(&game))?;
-            }
-            Ok(())
-        })
+            // Dealer has yet to update, so this is the strategy for both
+            // seats that contributes to the average in this iteration.
+            add_average_mass(menus, &solver.sigma, f64::from(iteration), &mut mass);
+            pool.install(|| solver.update(&game, &trees, 1, iteration));
+            current_strategy(menus, &solver.sigma)?;
+            averages(menus, &solver, &mass, &solver.rounded(&game))?;
+        }
+        Ok(())
+    };
+    check(([[0; 4], [1; 4], [2; 4]], [1, 2])).unwrap();
+    runner(8, 248)
+        .run(&(hands::<3>(), prop::array::uniform2(1u64..20)), check)
         .unwrap();
 }
 
 fn card_value(rank: u8) -> u32 {
     (1 + u32::from(rank)).min(10)
+}
+
+fn run_points(segment: &[u8]) -> i32 {
+    let length = (3..=segment.len()).rev().find(|&length| {
+        let mut suffix = segment[segment.len() - length..].to_vec();
+        suffix.sort_unstable();
+        suffix.windows(2).all(|pair| pair[0] + 1 == pair[1])
+    });
+    i32::try_from(length.unwrap_or(0)).unwrap()
 }
 
 fn check_pegging(deal: [Cards; 2], choices: [u8; 8]) -> TestCaseResult {
@@ -171,11 +195,10 @@ fn check_pegging(deal: [Cards; 2], choices: [u8; 8]) -> TestCaseResult {
             let same_rank = |&&card: &&u8| card == rank;
             let matching = segment.iter().rev().take_while(same_rank).count();
             let pairs = i32::try_from(matching * (matching - 1)).unwrap();
-            let run = i32::try_from(state.run(rank)).unwrap();
             let new_count = count + card_value(rank);
             finished = played == 8;
             points[seat] += pairs
-                + run
+                + run_points(&segment)
                 + 2 * i32::from(matches!(new_count, 15 | 31))
                 + i32::from(finished && new_count != 31);
             if new_count == 31 && !finished {
