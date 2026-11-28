@@ -825,7 +825,10 @@ coverage report --fail-under=100 -m --include='artifact_pipeline/*,scripts/check
 The play workflow also runs this synthetic fixture on applicable pull requests.
 The manual workflow `.github/workflows/measure-fixed-play.yml` measures the
 table from the committed input pins and publishes nothing; dispatching it needs
-the maintainer's approval.
+the maintainer's approval. Select `input_source: archive` to read the pinned
+bundle from its retained release after the Actions artifact expires.
+See [the fixed-play archive runbook](docs/fixed-play-archives.md) for the
+separately approved bundle and CFR solve archives.
 The manual workflow `.github/workflows/publish-fixed-play.yml` publishes one
 finished measurement run, named in the workflow, without measuring again. It
 attaches only the bytes pinned in

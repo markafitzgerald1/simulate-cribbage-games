@@ -109,7 +109,11 @@ class ExportPolicyShardsWorkflowTest(unittest.TestCase):
         }
         self.assertEqual(
             self.step("Download the pinned fixed inputs"),
-            measure["Download the pinned fixed inputs"],
+            {
+                key: value
+                for key, value in measure["Download the pinned fixed inputs"].items()
+                if key != "if"
+            },
         )
         pins = self.step("Read the pinned inputs")
         self.assertEqual(pins["id"], "pins")

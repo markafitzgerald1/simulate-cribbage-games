@@ -15,6 +15,11 @@ on:
         description: Enter measure to confirm the approved measurement
         required: true
         type: string
+      input_source:
+        description: Read the pinned bundle from Actions or its retained release
+        type: choice
+        default: artifact
+        options: [artifact, archive]
 
 permissions:
   contents: read
@@ -62,12 +67,24 @@ jobs:
               output.write(f"manifest_sha256={pins['policy_manifest_sha256']}\n")
           PIN
       - name: Download the pinned fixed inputs
+        if: inputs.input_source == 'artifact'
         uses: actions/download-artifact@v8
         with:
           name: fixed-play-policy-inputs
           path: inputs
           github-token: ${{ github.token }}
           run-id: ${{ steps.pins.outputs.run_id }}
+      - name: Download the archived inputs
+        if: inputs.input_source == 'archive'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ steps.pins.outputs.run_id }}
+        run: |
+          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          digest="$(jq -er '.input_archive_sha256 | select(test("^[0-9a-f]{64}$"))' examples/fixed-play-inputs.json)"
+          gh release download "fixed-play-policy-inputs-$RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern fixed-play-policy-inputs.zip
+          printf '%s  fixed-play-policy-inputs.zip\n' "$digest" | sha256sum -c /dev/stdin
+          unzip -q fixed-play-policy-inputs.zip -d inputs
       # The enforced gate runs first: a policy that does not beat the heuristic
       # stops the job before any cell is measured. A cell's line is logged as it
       # completes. exec, so the runner's signal at the limit reaches Python,

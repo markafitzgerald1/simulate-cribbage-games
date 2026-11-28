@@ -835,6 +835,13 @@ fails with the check only if bash fails a pipeline on any stage, which Actions
 sets up only when a step names its shell, so that workflow names `bash` as
 its default shell.
 
+`archive-fixed-play-inputs.yml` retains the original Actions ZIPs under distinct
+tags. It checks the ZIP digest before inspecting a member and verifies draft
+asset digests before publication. A missing environment would bypass approval,
+so the read-only job checks protection before the writer can start. Release
+downloads for measurement check the committed ZIP digest before extraction.
+See the [archive runbook](docs/fixed-play-archives.md) for approval and recovery.
+
 `measure-fixed-play.yml` measures the play table from those pins under the same
 manual, main-only, first-attempt guards, with the approval input `measure`.
 `publish-fixed-play.yml` then publishes one finished run, with the approval

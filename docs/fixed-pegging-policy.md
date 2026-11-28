@@ -153,16 +153,17 @@ The bounded play workflow runs the same command on pull requests. The fixture
 covers 21 keeps and both roles at 25 samples, including live mixed-policy calls;
 it is not an approved production input bundle or a promotion-gate result.
 
-`examples/fixed-play-inputs.json` holds the input pins. Its two values are
-set together from one `bundle-cfr-inputs.yml` run: that run's id, and the
-`policy_manifest_sha256` it printed in its job summary. That workflow bundles
+`examples/fixed-play-inputs.json` holds the input pins from one
+`bundle-cfr-inputs.yml` run. Take the run ID and `policy_manifest_sha256`
+from the job summary and the artifact ID and ZIP digest from the Actions API.
+That workflow bundles
 the outputs of one finished `generate-cfr-inputs.yml` run, named by its id,
 after checking the run and matching the downloads to its recorded digests.
 The manifest binds the
-policy, offsets, menus, support, prior and discard population, so no other
-digest is committed. Every pin must come from such a run, never from local
-files. Pins attest bytes, not scientific correctness. The CLI itself never
-downloads inputs.
+policy, offsets, menus, support, prior and discard population. The ZIP digest
+binds the original Actions container for archiving and release downloads.
+Pins attest bytes, not scientific correctness. The CLI itself never
+downloads inputs. See the [archive runbook](fixed-play-archives.md).
 
 `python -m artifact_pipeline.bundle_fixed_play_inputs --work DIR --prior-dir DIR
 --output DIR` builds that bundle. It reads the CFR input generator's work folder
@@ -180,6 +181,9 @@ table, its companions and the gate summary as `expected-play-points-fixed`.
 If it fails or runs out of time it tries to upload its complete cells instead,
 as `fixed-play-unfinished`; nothing resumes them automatically. Dispatching it
 needs Mark's approval.
+Its default source is the Actions artifact. The explicit archive source checks
+the pinned ZIP digest before extraction and passes the same manifest pin to
+the measurement CLI.
 
 `publish-fixed-play.yml` publishes one finished `measure-fixed-play.yml` run to
 the rolling `expected-play-points` release. It never measures. It is manual,
