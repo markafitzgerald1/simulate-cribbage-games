@@ -22,8 +22,6 @@ Known recorded defects:
   play coach pass the nested simulation the scores in the game's original
   seat order instead of the current hand's pone-dealer order. Cases B, C and
   E reach an odd hand and record this.
-- #268: the dynamic play coach starts from the live score and then replays
-  the starter and earlier pegging. Case E records the double-counting.
 
 README smoke-test coverage. Case names carry the README line number each
 command had when the suite was written (2026-11-26):
@@ -555,11 +553,13 @@ def format_golden_record(returncode: int, stdout: str, stderr: str) -> str:
 
 def run_simulator_case(case_name: str) -> tuple[int, str]:
     """Run ``simulate_cribbage_games.py`` in an isolated seeded temp directory."""
-    return run_seeded_simulator(GOLDEN_CASES[case_name], GOLDEN_STDIN.get(case_name))
+    return run_seeded_simulator(
+        GOLDEN_CASES[case_name], GOLDEN_STDIN.get(case_name), case_name=case_name
+    )
 
 
 def run_seeded_simulator(
-    args: list[str], scripted_input: str | None = None
+    args: list[str], scripted_input: str | None = None, *, case_name: str | None = None
 ) -> tuple[int, str]:
     with tempfile.TemporaryDirectory(prefix="legacy_golden_") as temp_dir:
         shelf_path = os.path.join(temp_dir, TALLY_SHELF_NAME)
@@ -586,8 +586,9 @@ def run_seeded_simulator(
                 timeout=CASE_TIMEOUT_SECONDS,
             )
         except subprocess.TimeoutExpired:
+            label = f"Golden case {case_name}" if case_name else f"Simulator run {args}"
             raise AssertionError(
-                f"Simulator run timed out after {CASE_TIMEOUT_SECONDS} s: {args}"
+                f"{label} timed out after {CASE_TIMEOUT_SECONDS} s"
             ) from None
         return (
             result.returncode,
@@ -617,44 +618,100 @@ class TestPlayRolloutScores(unittest.TestCase):
         )
         self.assertEqual(returncode, 0, output)
         self.assertRegex(output, r"His heels/nibs for 2 for Dealer \[119-119\]")
-        self.assertRegex(output, r"5♥ first play:.*-4\.000 ±\s+0\.000 Δ-peg")
+        self.assertRegex(
+            output,
+            r"5♥ first play:\s+-1\.000 ±\s+0\.000 game points;"
+            r"\s+-4\.000 ±\s+0\.000 Δ-peg",
+        )
+        self.assertRegex(output, r"A♥ first play:\s+(?!-1\.000\b)[+-]\d+\.\d+")
         self.assertRegex(output, r"Dealer plays 5♥ for 15\b")
         self.assertRegex(output, r"!15 for 2 points for Dealer\. \[119-121\]")
 
     def test_dealer_reaches_candidate_after_scoring_prefix(self) -> None:
+        args = [
+            "--game-count",
+            "1",
+            "--initial-pone-score",
+            "113",
+            "--initial-dealer-score",
+            "115",
+            "--initial-starter",
+            "QC",
+            "--first-pone-kept-cards",
+            "7C,8C,2S,3H",
+            "--first-dealer-kept-cards",
+            "8D,8H,AH,5H",
+            "--initial-play-actions",
+            "7C",
+        ]
+        for play_args, scripted_input in (
+            (["--first-dealer-play-based-on-simulations", "10"], None),
+            (
+                [
+                    "--first-dealer-play-user-entered",
+                    "--coach-play-simulated-hand-count",
+                    "10",
+                ],
+                "8H\n8D\n",
+            ),
+        ):
+            with self.subTest(play_args=play_args):
+                returncode, output = run_seeded_simulator(
+                    args + play_args, scripted_input
+                )
+                self.assertEqual(returncode, 0, output)
+                before_pair, pair, after_pair = output.partition(
+                    "!Pair for 2 points for Pone. [115-117]"
+                )
+                self.assertTrue(pair, output)
+                self.assertRegex(
+                    before_pair, r"!15 for 2 points for Dealer\. \[113-117\]"
+                )
+                # From 113-115, Dealer pegs six points to reach 121 and
+                # Pone pegs two. The 8D candidate's differential is -4.
+                self.assertRegex(
+                    after_pair,
+                    r"8♦ first play:\s+-1\.000 ±\s+0\.000 game points;"
+                    r"\s+-4\.000 ±\s+0\.000 Δ-peg",
+                )
+                if scripted_input:
+                    self.assertRegex(
+                        after_pair,
+                        r"\(Dynamic play coach would have played the same card"
+                        r" as user did\.\)",
+                    )
+                self.assertRegex(after_pair, r"Dealer plays 8♦ for 31\b")
+                self.assertRegex(after_pair, r"for 6 points for Dealer\. \[115-121\]")
+
+    def test_dealer_rollouts_use_scores_from_completed_hands(self) -> None:
         returncode, output = run_seeded_simulator(
             [
                 "--game-count",
                 "1",
                 "--initial-pone-score",
-                "113",
+                "75",
                 "--initial-dealer-score",
-                "117",
-                "--initial-starter",
-                "QC",
-                "--first-pone-kept-cards",
-                "7C,8C,2S,3H",
-                "--first-dealer-kept-cards",
-                "8D,8H,AH,5H",
-                "--initial-play-actions",
-                "7C",
+                "103",
+                "--unlimited-hands-per-game",
                 "--first-dealer-play-based-on-simulations",
-                "10",
+                "4",
             ]
         )
         self.assertEqual(returncode, 0, output)
-        self.assertRegex(output, r"!15 for 2 points for Dealer\. \[113-119\]")
-        self.assertRegex(output, r"!Pair for 2 points for Pone\. \[115-119\]")
-        # Replaying the fifteen from 119 ends every nested game before the
-        # candidate, so even the ace would report a guaranteed dealer win.
-        self.assertRegex(
-            output,
-            r"!Pair for 2 points for Pone\. \[115-119\]\n"
-            r"Simulating each of the 3 possible dealer plays[^\n]*\n"
-            r"8♦ first play:[^\n]*\nA♥ first play:\s+\+",
+        _, second_hand_end, third_hand = output.partition(
+            "Game score is [107-119] for first pone and first dealer after 2 hands played."
         )
-        self.assertRegex(output, r"Dealer plays 8♦ for 31\b")
-        self.assertRegex(output, r"for 6 points for Dealer\. \[115-121\]")
+        self.assertTrue(second_hand_end, output)
+        # The third hand restores the original seat order. Pone scores two
+        # for fifteen and Dealer pairs the king for two to win from 119.
+        self.assertRegex(
+            third_hand,
+            r"!15 for 2 points for Pone\. \[109-119\]\n"
+            r"Simulating each of the 3 possible dealer plays[^\n]*\n"
+            r"K♦ first play:\s+-1\.000 ±\s+0\.000 game points;"
+            r"\s+\+0\.000 ±\s+0\.000 Δ-peg",
+        )
+        self.assertRegex(third_hand, r"!Pair for 2 points for Dealer\. \[109-121\]")
 
 
 def assert_case_matches_golden(test_case: unittest.TestCase, case_name: str) -> None:
@@ -888,7 +945,7 @@ class TestGoldenHarness(unittest.TestCase):
             subprocess, "run", side_effect=subprocess.TimeoutExpired("python", 120)
         ) as run:
             with self.assertRaisesRegex(
-                AssertionError, r"Simulator run timed out after 120 s: .*--game-count"
+                AssertionError, "readme_526_basic_hands timed out after 120 s"
             ):
                 run_simulator_case("readme_526_basic_hands")
         options = run.call_args.kwargs

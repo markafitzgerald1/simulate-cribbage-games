@@ -1414,7 +1414,7 @@ def simulate_game(
                                 if first_pone_to_play
                                 else hide_first_dealer_hands
                             ),
-                            (game_score.pone_total, game_score.dealer_total),
+                            start_of_hand_scores[-1][:2],
                             first_pone_to_play,
                             dealt_hands[player_to_play],
                             kept_hands[player_to_play],
@@ -3436,9 +3436,9 @@ def play_based_on_simulation(
 ):
     """Rank candidate plays using simulated continuations of the current hand.
 
-    The replay starts with the supplied totals, cuts the supplied starter,
-    and plays the supplied prefix before trying the candidate card.
-    Automated play supplies the pre-cut totals so these actions score once.
+    The replay starts with the pre-cut totals. It cuts the supplied starter
+    and plays the supplied prefix before trying the candidate card, so heels
+    and earlier pegging score once.
 
     Game-point differential is the primary ranking criterion. Pegging-point
     differential breaks ties in game points.
