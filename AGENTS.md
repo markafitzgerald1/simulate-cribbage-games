@@ -661,7 +661,7 @@ response counts must sum to that lead's count. Retain thin cells with counts and
 null mean/SE, and hash exact client means bytes. Published rounded SEs are not
 checkpoint moments. Keep the companion in the same release publication call
 for new measurements. The lines-only re-export verifies that the existing
-sidecar binds both full and client bytes before replacing the companion.
+sidecar binds both full and client bytes before appending the v2 companion.
 
 `generate_play_table.py` uses the analytical `E(h +/- c)` solution as its
 initial discard policy, trains a rank-only hidden-information pegging policy by
@@ -859,9 +859,11 @@ its partial work is uploaded last.
 release using only the Python standard library. It rebuilds the play
 uncertainty sidecar in memory to verify the full table and means. Both jobs
 check `examples/reexport-play-lines.sha256`, and the export job prints the
-verified digest in its log and summary before approval. The writer downloads
-into a dedicated directory separate from the checked-in manifests. It checks
-the complete release before and after replacing the lines asset.
+verified digest in its log and summary before approval. The writer verifies
+the four pinned inputs and appends a versioned v2 lines asset. A re-run uses
+the exact staged artifact ID and rechecks release protection and digests.
+GitHub can leave an empty `starter` upload after a 502. Recover only the
+empty v2 starter by ID, after confirming its state and the four input digests.
 
 ## Lint Configuration Expectations
 

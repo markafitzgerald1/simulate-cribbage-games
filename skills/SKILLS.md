@@ -204,8 +204,10 @@ Publish this companion in the same release call as its means.
 For a standalone opening-lines re-export, exercise the workflow's export
 command with `python -S` on the pinned inputs. Rebuild the sidecar to verify the
 full table and means, and compare fresh exports before recording the SHA-256.
-Check that the write job verifies the checked-in pin from outside the artifact
-download directory and fails if a sibling asset changes after upload.
+Exercise reruns with a missing asset, an empty v2 starter, and completed v2
+bytes. A failed upload acknowledgement can leave a complete release. Verify
+both pins with read access and check that retries leave every uploaded asset
+alone, including when a sibling or the v2 digest conflicts with the pins.
 
 Publication rounding must normalize signed zero without altering checkpoint
 moments. Test modes where count and rank disagree, leads observed out of order,

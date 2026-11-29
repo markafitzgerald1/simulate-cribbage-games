@@ -5,8 +5,7 @@ on:
     inputs:
       approval:
         description: >-
-          Enter publish-lines to replace the release asset after the trainer
-          reader and updater support v2 (cribbage-trainer#1001)
+          Enter publish-lines to add the versioned v2 lines asset (cribbage-trainer#1001)
         required: true
         type: string
 
@@ -26,13 +25,16 @@ jobs:
   export:
     if: >-
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
-      github.run_attempt == 1 && inputs.approval == 'publish-lines'
+      inputs.approval == 'publish-lines'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      candidate: ${{ steps.stage.outputs.artifact-id }}
     steps:
       - name: Require main exactly
         run: '[[ "$GITHUB_REF" == "refs/heads/main" ]]'
-      - name: Require a protected release environment
+      - &protected_environment
+        name: Require a protected release environment
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -46,7 +48,10 @@ jobs:
       - name: Download the current release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download expected-play-points --repo "$GITHUB_REPOSITORY" --dir previous
+        run: |
+          gh release download expected-play-points --repo "$GITHUB_REPOSITORY" --dir previous \
+            --pattern expected_play_points.json --pattern expected_play_points.client.json \
+            --pattern expected_play_points.lines.json --pattern expected_play_points.uncertainty.json
       - name: Match the released measurement to the committed digests
         working-directory: previous
         run: sha256sum --check --strict ../examples/fixed-play-release.sha256
@@ -57,52 +62,79 @@ jobs:
             --full previous/expected_play_points.json \
             --means previous/expected_play_points.client.json \
             --sidecar previous/expected_play_points.uncertainty.json \
-            --output candidate/expected_play_points.lines.json
+            --output candidate/expected_play_points.lines-v2.json
           (cd candidate && sha256sum --check --strict ../examples/reexport-play-lines.sha256)
-          digest="$(sha256sum candidate/expected_play_points.lines.json)"
+          digest="$(sha256sum candidate/expected_play_points.lines-v2.json)"
           printf 'Opening lines v2 SHA-256 %s\n' "${digest%% *}" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Preserve the version 1 asset
+      - name: Stage the version 2 asset
+        id: stage
         uses: actions/upload-artifact@v7
         with:
-          name: previous-play-lines
-          path: previous/expected_play_points.lines.json
-          if-no-files-found: error
-          retention-days: 90
-      - name: Upload the replacement asset
-        uses: actions/upload-artifact@v7
-        with:
-          name: replacement-play-lines
-          path: candidate/expected_play_points.lines.json
+          name: play-lines-v2-attempt-${{ github.run_attempt }}
+          path: candidate/expected_play_points.lines-v2.json
           if-no-files-found: error
 
   publish:
     needs: export
     if: >-
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
-      github.run_attempt == 1 && inputs.approval == 'publish-lines'
+      inputs.approval == 'publish-lines'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: play-release
     permissions:
+      actions: read
       contents: write
     steps:
       - name: Require main exactly
         run: '[[ "$GITHUB_REF" == "refs/heads/main" ]]'
+      - *protected_environment
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: replacement-play-lines
+          artifact-ids: ${{ needs.export.outputs.candidate }}
+          github-token: ${{ github.token }}
+          run-id: ${{ github.run_id }}
           path: candidate
-      - name: Verify and replace only the lines asset
+      - name: Append or verify the version 2 lines asset
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           manifest=examples/fixed-play-release.sha256
-          replacement=examples/reexport-play-lines.sha256
-          release_api="repos/$GITHUB_REPOSITORY/releases/tags/expected-play-points"
-          (cd candidate && sha256sum --check --strict "../$replacement")
-          gh api "$release_api" | bash scripts/check_crib_release_assets.sh "$manifest"
-          awk '$2 != "expected_play_points.lines.json"' "$manifest" > published.sha256
-          cat "$replacement" >> published.sha256
-          gh release upload expected-play-points candidate/expected_play_points.lines.json --repo "$GITHUB_REPOSITORY" --clobber
+          pin=examples/reexport-play-lines.sha256
+          filename=expected_play_points.lines-v2.json
+          release_root="repos/$GITHUB_REPOSITORY/releases"
+          release_api="$release_root/tags/expected-play-points"
+          (cd candidate && sha256sum --check --strict "../$pin")
+          cat "$manifest" "$pin" > published.sha256
+          release="$(gh api "$release_api")"
+          if bash scripts/check_crib_release_assets.sh published.sha256 <<< "$release"; then
+            exit 0
+          fi
+
+          # Only a failed, empty v2 upload can be removed, by its own ID.
+          starter_id() {
+            jq -r --arg filename "$filename" '
+              select(.name == $filename and .state == "starter"
+              and .size == 0 and .digest == null)
+              | .id | numbers | select(. > 0 and floor == .)'
+          }
+          starter="$(jq -c '.assets[]' <<< "$release" | starter_id)"
+          if [[ -n "$starter" ]]; then
+            jq --argjson id "$starter" '.assets |= map(select(.id != $id))' <<< "$release" |
+              bash scripts/check_crib_release_assets.sh "$manifest"
+            starter_api="$release_root/assets/$starter"
+            current="$(gh api "$starter_api" | starter_id)"
+            if [[ "$current" != "$starter" ]]; then
+              echo "The v2 starter changed before cleanup" >&2
+              exit 1
+            fi
+            gh api --method DELETE "$starter_api"
+            release="$(gh api "$release_api")"
+          fi
+          bash scripts/check_crib_release_assets.sh "$manifest" <<< "$release"
+          release_id="$(jq -er '.id | numbers | select(. > 0 and floor == .)' <<< "$release")"
+          curl --fail-with-body --silent --show-error --output /dev/null \
+            --header "Authorization: Bearer $GH_TOKEN" --header "Content-Type: application/json" \
+            --data-binary "@candidate/$filename" "https://uploads.github.com/$release_root/$release_id/assets?name=$filename"
           gh api "$release_api" | bash scripts/check_crib_release_assets.sh published.sha256

@@ -188,9 +188,9 @@ no schedule. The run is the `MEASUREMENT_RUN` named in the workflow.
 `examples/fixed-play-release.sha256` pins the four files from that run and
 `examples/fixed-play-release.md` holds the release notes. Change all three
 together, only from one such run, and never pin a table measured locally.
-The [lines-only migration](pegging-lines.md#re-export-and-rollback) records its
-replacement lines digest separately. The fixed-play publisher requires a v2
-bundle under the current verifier.
+The [lines-only migration](pegging-lines.md#re-export-and-verify) records the
+appended v2 lines digest separately. A future full publication needs a v2
+bundle and a publication path that preserves the existing versioned assets.
 
 Its first job has a read-only token. It requires a reviewer on `play-release`
 whom an administrator cannot bypass, because Actions gives a job that names a
@@ -207,12 +207,9 @@ before as the artifact `expected-play-points-previous`, for 90 days.
 Its second job waits for the environment's approval. It downloads the artifact
 again, matches the digests again, attaches the four files in one
 `action-gh-release` call, and checks that the release holds exactly those files
-with those digests. Replacing four files is not atomic: if that call fails part
-way, dispatch the workflow again. To go back instead, download
-`expected-play-points-previous`, upload its four tables with `gh release upload
-expected-play-points --clobber` and restore its notes with `gh release edit
-expected-play-points --notes-file release-notes.md`. The app vendors its table,
-so nothing reads the release until someone updates that copy.
+with those digests. Replacing four files can fail partway. The retained
+artifact records the pre-publication bytes for diagnosis. Trainer builds use
+their vendored table.
 
 The run shares the `expected-play-points-release` concurrency group with
 `generate-play-artifact.yml` and the sidecar backfill, from its first check

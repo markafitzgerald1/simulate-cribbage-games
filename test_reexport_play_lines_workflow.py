@@ -22,7 +22,9 @@ MANIFEST = Path("examples/fixed-play-release.sha256")
 PIN = Path("examples/reexport-play-lines.sha256")
 CHECKER = Path("scripts/check_crib_release_assets.sh")
 LINES = "expected_play_points.lines.json"
-CANDIDATE = Path("candidate") / LINES
+V2_LINES = "expected_play_points.lines-v2.json"
+CANDIDATE = Path("candidate") / V2_LINES
+APPEND = "Append or verify the version 2 lines asset"
 APPROVED = {
     "github.event_name": "workflow_dispatch",
     "github.ref": "refs/heads/main",
@@ -73,24 +75,25 @@ class ReexportPlayLinesWorkflowTest(unittest.TestCase):
         self.assertEqual(self.workflow["concurrency"]["cancel-in-progress"], "false")
         self.assertEqual(set(self.jobs), {"export", "publish"})
         self.assertNotIn("permissions", self.jobs["export"])
-        self.assertNotIn("outputs", self.jobs["export"])
-        self.assertEqual(self.jobs["publish"]["permissions"], {"contents": "write"})
+        self.assertEqual(
+            self.jobs["publish"]["permissions"],
+            {"actions": "read", "contents": "write"},
+        )
         self.assertEqual(self.jobs["publish"]["needs"], "export")
         self.assertEqual(self.jobs["publish"]["environment"], "play-release")
-        self.assertEqual(
-            self.steps["publish"]["Verify and replace only the lines asset"]["env"],
-            TOKEN,
-        )
+        self.assertEqual(self.steps["publish"][APPEND]["env"], TOKEN)
 
-    def test_main_and_first_attempt_guards_in_both_jobs(self):
+    def test_main_and_approval_guards_allow_repeat_attempts(self):
         deviations = {
             "github.event_name": "push",
             "github.ref": "refs/tags/main",
-            "github.run_attempt": "2",
             "inputs.approval": "publish",
         }
         for job, config in self.jobs.items():
             self.assertTrue(guard_accepts(config["if"], APPROVED))
+            self.assertTrue(
+                guard_accepts(config["if"], {**APPROVED, "github.run_attempt": "2"})
+            )
             for key, invalid in deviations.items():
                 with self.subTest(job=job, key=key):
                     self.assertFalse(
@@ -106,6 +109,7 @@ class ReexportPlayLinesWorkflowTest(unittest.TestCase):
     def test_export_requires_a_protected_release_environment(self):
         check = "Require a protected release environment"
         self.assertEqual(self.steps["export"][check]["env"], TOKEN)
+        self.assertEqual(self.steps["publish"][check], self.steps["export"][check])
         stub = """
 gh() {
     [[ "$*" == 'api repos/o/r/environments/play-release' ]] || return 2
@@ -133,7 +137,7 @@ gh() {
                 )
                 self.assertEqual(result.returncode == 0, allowed, result.stderr)
 
-    def test_steps_keep_the_v1_backup_and_bind_the_v2_download(self):
+    def test_steps_stage_the_v2_candidate_by_attempt_and_download_its_id(self):
         self.assertEqual(
             list(self.steps["export"]),
             [
@@ -144,17 +148,17 @@ gh() {
                 "Download the current release",
                 "Match the released measurement to the committed digests",
                 "Export version 2 without measuring",
-                "Preserve the version 1 asset",
-                "Upload the replacement asset",
+                "Stage the version 2 asset",
             ],
         )
         self.assertEqual(
             list(self.steps["publish"]),
             [
                 "Require main exactly",
+                "Require a protected release environment",
                 "actions/checkout",
                 "actions/download-artifact",
-                "Verify and replace only the lines asset",
+                APPEND,
             ],
         )
         for job in self.steps.values():
@@ -166,29 +170,31 @@ gh() {
             export["actions/setup-python"]["with"],
             {"python-version-file": ".python-version"},
         )
+        stage = export["Stage the version 2 asset"]
+        self.assertEqual(stage["id"], "stage")
         self.assertEqual(
-            export["Preserve the version 1 asset"]["with"],
-            {
-                "name": "previous-play-lines",
-                "path": f"previous/{LINES}",
-                "if-no-files-found": "error",
-                "retention-days": "90",
-            },
+            self.jobs["export"]["outputs"],
+            {"candidate": "${{ steps.stage.outputs.artifact-id }}"},
         )
         self.assertEqual(
-            export["Upload the replacement asset"]["with"],
+            stage["with"],
             {
-                "name": "replacement-play-lines",
-                "path": f"candidate/{LINES}",
+                "name": "play-lines-v2-attempt-${{ github.run_attempt }}",
+                "path": str(CANDIDATE),
                 "if-no-files-found": "error",
             },
         )
         self.assertEqual(
             self.steps["publish"]["actions/download-artifact"]["with"],
-            {"name": "replacement-play-lines", "path": "candidate"},
+            {
+                "artifact-ids": "${{ needs.export.outputs.candidate }}",
+                "github-token": "${{ github.token }}",
+                "run-id": "${{ github.run_id }}",
+                "path": "candidate",
+            },
         )
         self.assertRegex(
-            (ROOT / PIN).read_text(), rf"\A[0-9a-f]{{64}}  {re.escape(LINES)}\n\Z"
+            (ROOT / PIN).read_text(), rf"\A[0-9a-f]{{64}}  {re.escape(V2_LINES)}\n\Z"
         )
 
     def test_export_checks_the_v1_inputs_and_reports_the_pinned_v2_without_site(self):
@@ -226,14 +232,20 @@ gh() {
         )
         download = "Download the current release"
         self.assertEqual(self.steps["export"][download].get("env"), TOKEN)
+        (release / V2_LINES).write_bytes(b"staged or published v2")
         download_stub = """
 gh() {
-    [[ "$*" == 'release download expected-play-points --repo o/r --dir previous' ]] || return 2
-    cp -R release previous
+    expected='release download expected-play-points --repo o/r --dir previous '
+    expected+='--pattern expected_play_points.json --pattern expected_play_points.client.json '
+    expected+='--pattern expected_play_points.lines.json --pattern expected_play_points.uncertainty.json '
+    [[ "$(printf '%q ' "$@")" == "$expected" ]] || return 2
+    mkdir previous
+    for file in "${9}" "${11}" "${13}" "${15}"; do cp "release/$file" previous; done
 }
 """
         result = self.run_step("export", download, download_stub)
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((previous / V2_LINES).exists())
         check = "Match the released measurement to the committed digests"
         self.assertEqual(self.run_step("export", check).returncode, 0)
         (previous / LINES).write_bytes(b"wrong v1")
@@ -244,7 +256,7 @@ gh() {
         step_name = "Export version 2 without measuring"
         # Run the workflow as written and fail if it tries to enable site-packages.
         shim = 'python() { [[ "$1" == -S ]] || return 2; "$TEST_PYTHON" "$@"; }\n'
-        (self.folder / PIN).write_text(f"{'0' * 64}  {LINES}\n")
+        (self.folder / PIN).write_text(f"{'0' * 64}  {V2_LINES}\n")
         env = {
             "TEST_PYTHON": sys.executable,
             "PYTHONPATH": str(ROOT),
@@ -275,69 +287,198 @@ gh() {
             )
 
     @unittest.skipUnless(shutil.which("jq"), "jq is required by the release workflow")
-    def test_publish_verifies_before_and_after_uploading_only_lines(self):
+    def test_publish_recovers_without_mutating_uploaded_assets(self):
         for path in (MANIFEST, CHECKER):
             (self.folder / path.parent).mkdir(exist_ok=True)
             shutil.copyfile(ROOT / path, self.folder / path)
-        assets = []
-        for line in (self.folder / MANIFEST).read_text().splitlines():
-            digest, filename = line.split("  ")
-            assets.append(
-                {"digest": f"sha256:{digest}", "name": filename, "state": "uploaded"}
+        assets = [
+            {
+                "id": index,
+                "digest": f"sha256:{digest}",
+                "name": filename,
+                "state": "uploaded",
+            }
+            for index, (digest, filename) in enumerate(
+                (line.split() for line in (ROOT / MANIFEST).read_text().splitlines()), 1
             )
+        ]
         candidate = self.folder / CANDIDATE
         candidate.parent.mkdir()
-        candidate.write_bytes(b"replacement")
+        candidate.write_bytes(b"v2")
         checksum = digest_line(candidate)
         (self.folder / PIN).write_text(checksum)
-        updated = [
-            (
-                {**asset, "digest": f"sha256:{checksum.split()[0]}"}
-                if asset["name"] == LINES
-                else asset
-            )
-            for asset in assets
-        ]
+        uploaded = {
+            "id": 7,
+            "name": V2_LINES,
+            "state": "uploaded",
+            "size": 2,
+            "digest": f"sha256:{checksum.split()[0]}",
+        }
+        starter = {**uploaded, "id": 6, "digest": None, "state": "starter", "size": 0}
+        conflict = {**uploaded, "digest": "sha256:other"}
+        stale = [{**assets[0], "digest": "sha256:other"}, *assets[1:]]
         fake = """
 gh() {
     if [[ "$*" == 'api repos/o/r/releases/tags/expected-play-points' ]]; then
-        if [[ -f uploaded ]]; then cat after.json; else cat before.json; fi
-        return "$API_STATUS"
+        [[ "$FAULT" != preflight ]] || return 1
+        [[ "$FAULT" != verification || ! -f posted ]] || return 1
+        cat release.json
+    elif [[ "$*" == 'api repos/o/r/releases/assets/6' ]]; then
+        if [[ "$FAULT" == starter_changed ]]; then
+            jq '.assets[-1].id = 6' conflict.json > release.json
+        fi
+        jq '.assets[-1]' release.json
+    elif [[ "$*" == 'api --method DELETE repos/o/r/releases/assets/6' ]]; then
+        echo DELETE >> writes
+        [[ "$FAULT" != cleanup_rejected ]] || return 1
+        jq '.assets |= map(select(.id != 6))' release.json > next.json
+        mv next.json release.json
+        [[ "$FAULT" != cleanup_ack ]]
+    else
+        echo forbidden >> writes
+        return 2
     fi
-    [[ "$*" == 'release upload expected-play-points candidate/expected_play_points.lines.json --repo o/r --clobber' ]] || return 1
-    touch uploaded
+}
+curl() {
+    echo POST >> writes
+    [[ "$*" == *'@candidate/expected_play_points.lines-v2.json https://uploads.github.com/repos/o/r/releases/5/assets?name=expected_play_points.lines-v2.json' ]] || return 2
+    if [[ "$FAULT" == rejected ]]; then return 1; fi
+    if [[ "$FAULT" == lost_upload ]]; then kill -KILL "$$"; fi
+    if [[ "$FAULT" == starter ]]; then cp starter.json release.json; return 1; fi
+    if [[ "$FAULT" == race ]]; then cp conflict.json release.json; return 1; fi
+    if [[ "$FAULT" == sibling ]]; then
+        cp stale.json release.json
+    elif [[ "$FAULT" != missing ]]; then
+        cp published.json release.json
+    fi
+    touch posted
+    [[ "$FAULT" != upload_ack ]] || return 1
+    if [[ "$FAULT" == interrupted ]]; then kill -KILL "$$"; fi
 }
 """
-        stale = [{**assets[0], "digest": "sha256:stale"}, *assets[1:]]
-        sibling_changed = [
+
+        def save(path, inventory):
+            (self.folder / path).write_text(json.dumps({"id": 5, "assets": inventory}))
+
+        for label, initial, fault, writes, valid, retry, retry_writes in (
+            ("missing", assets, "", "POST", True, True, ""),
+            ("uploaded", [*assets, uploaded], "", "", True, True, ""),
+            ("starter", [*assets, starter], "", "DELETE POST", True, True, ""),
+            ("rejected", assets, "rejected", "POST", False, True, "POST"),
+            ("interrupted upload", assets, "lost_upload", "POST", False, True, "POST"),
+            ("502", assets, "starter", "POST", False, True, "DELETE POST"),
+            ("preflight unavailable", assets, "preflight", "", False, True, "POST"),
             (
-                {**asset, "digest": "sha256:clobbered"}
-                if asset["name"] == "expected_play_points.client.json"
-                else asset
-            )
-            for asset in updated
-        ]
-        for before, after, content, status, ok, uploaded in (
-            (assets, updated, b"replacement", "0", True, True),
-            (stale, updated, b"replacement", "0", False, False),
-            (assets, updated, b"replacement", "1", False, False),
-            (assets, updated, b"tampered", "0", False, False),
-            (assets, assets, b"replacement", "0", False, True),
-            (assets, sibling_changed, b"replacement", "0", False, True),
+                "cleanup refused",
+                [*assets, starter],
+                "cleanup_rejected",
+                "DELETE",
+                False,
+                True,
+                "DELETE POST",
+            ),
+            (
+                "cleanup acknowledgement",
+                [*assets, starter],
+                "cleanup_ack",
+                "DELETE",
+                False,
+                True,
+                "POST",
+            ),
+            ("upload acknowledgement", assets, "upload_ack", "POST", False, True, ""),
+            (
+                "interrupted after upload",
+                assets,
+                "interrupted",
+                "POST",
+                False,
+                True,
+                "",
+            ),
+            (
+                "verification unavailable",
+                assets,
+                "verification",
+                "POST",
+                False,
+                True,
+                "",
+            ),
+            (
+                "upload missing on verification",
+                assets,
+                "missing",
+                "POST",
+                False,
+                True,
+                "POST",
+            ),
+            ("concurrent v2", assets, "race", "POST", False, False, ""),
+            (
+                "starter changed before cleanup",
+                [*assets, starter],
+                "starter_changed",
+                "",
+                False,
+                False,
+                "",
+            ),
+            ("sibling changed", assets, "sibling", "POST", False, False, ""),
+            ("stale", stale, "", "", False, False, ""),
+            ("conflict", [*assets, conflict], "", "", False, False, ""),
+            (
+                "nonempty starter",
+                [*assets, {**starter, "size": 1}],
+                "",
+                "",
+                False,
+                False,
+                "",
+            ),
+            (
+                "unrelated starter",
+                [*assets, {**starter, "name": "other"}],
+                "",
+                "",
+                False,
+                False,
+                "",
+            ),
+            ("stale with starter", [*stale, starter], "", "", False, False, ""),
+            ("tampered", assets, "", "", False, True, "POST"),
         ):
-            with self.subTest(
-                after=after, status=status, ok=ok, uploaded=uploaded, content=content
-            ):
-                marker = self.folder / "uploaded"
-                marker.unlink(missing_ok=True)
-                candidate.write_bytes(content)
-                (self.folder / "before.json").write_text(json.dumps({"assets": before}))
-                (self.folder / "after.json").write_text(json.dumps({"assets": after}))
-                result = self.run_step(
-                    "publish",
-                    "Verify and replace only the lines asset",
-                    fake,
-                    API_STATUS=status,
+            with self.subTest(label=label):
+                expected_originals = (
+                    stale if fault == "sibling" else initial[: len(assets)]
                 )
-                self.assertEqual(result.returncode == 0, ok, result.stderr)
-                self.assertEqual(marker.exists(), uploaded)
+                for path, inventory in (
+                    ("release.json", initial),
+                    ("published.json", [*assets, uploaded]),
+                    ("starter.json", [*assets, starter]),
+                    ("conflict.json", [*assets, conflict]),
+                    ("stale.json", [*stale, uploaded]),
+                ):
+                    save(path, inventory)
+                candidate.write_bytes(b"bad" if label == "tampered" else b"v2")
+                for attempt_fault, expected, operations in (
+                    (fault, valid, writes),
+                    ("", retry, retry_writes),
+                ):
+                    log = self.folder / "writes"
+                    log.write_text("")
+                    (self.folder / "posted").unlink(missing_ok=True)
+                    result = self.run_step(
+                        "publish",
+                        APPEND,
+                        fake,
+                        GH_TOKEN="fake",
+                        FAULT=attempt_fault,
+                    )
+                    self.assertEqual(result.returncode == 0, expected, result.stderr)
+                    self.assertEqual(log.read_text().split(), operations.split())
+                    release = json.loads((self.folder / "release.json").read_text())
+                    self.assertEqual(
+                        release["assets"][: len(assets)], expected_originals
+                    )
+                    candidate.write_bytes(b"v2")

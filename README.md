@@ -152,7 +152,7 @@ cells retain counts with null conditional mean/SE; missing data is unavailable,
 never zero. Generation prints its minified and gzip sizes. The workflow
 publishes it beside the means in the same rolling-release call. The
 [lines re-export workflow](.github/workflows/reexport-play-lines.yml) can
-replace the pinned release's v1 companion with v2 from existing measurements.
+append a versioned v2 companion from the pinned release's measurements.
 
 The experimental shared-rank crib decomposition is isolated in
 `artifact_pipeline/crib_decomposition.py`. It is an opt-in library for the
@@ -837,7 +837,7 @@ contract for both workflows.
 
 The manual [opening-lines re-export workflow](.github/workflows/reexport-play-lines.yml)
 rebuilds v2 from the pinned v1 release with Python's standard library.
-It reports the verified [replacement digest](examples/reexport-play-lines.sha256)
+It reports the verified [v2 digest](examples/reexport-play-lines.sha256)
 before approval in `play-release`. The write job checks that pin and the
-complete release asset set before replacing the lines file, then verifies the
-resulting asset set. See the [opening-lines contract](docs/pegging-lines.md).
+complete release asset set before appending v2 beside v1. See the
+[opening-lines contract](docs/pegging-lines.md) for retries and read-only verification.

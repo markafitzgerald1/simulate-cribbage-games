@@ -1,8 +1,9 @@
 # Typical first-exchange pegging lines
 
-`expected_play_points.lines.json` accompanies the play means and uncertainty
+`expected_play_points.lines-v2.json` accompanies the play means and uncertainty
 sidecar. It describes the same frozen policy's first exchange: Pone's opening
-card and Dealer's first response.
+card and Dealer's first response. The rolling release keeps
+`expected_play_points.lines.json` for v1 consumers.
 
 ## Version 2 compact JSON contract
 
@@ -61,14 +62,13 @@ gzip bytes. Sizes vary with the observed ranks and counts.
 
 ## Migration from version 1
 
-V1 stored `response` and `response_n` as the last two Dealer columns. The
-trainer's v1 `parsePegLines` returns `null` for the entire v2 document at the
-schema check, so opening lines for both roles are unavailable if it receives
-v2. The v1 updater rejects the v2 schema before vendoring. Existing trainer
-builds use their bundled v1 asset. Update the reader and updater in
+V1 stored `response` and `response_n` as the last two Dealer columns. Existing
+trainer builds and the v1 updater can keep using the original v1 asset.
 [cribbage-trainer#1001](https://github.com/markafitzgerald1/cribbage-trainer/issues/1001)
-before approving publication. The old updater validates all three play files
-before writing any of them, so v2 lines would block the whole play refresh.
+must switch the updater's download to the versioned filename and validate the
+new schema and nested integer counts in the reader and updater. Preserve
+exact means-digest pairing. Sort replies by frequency and fold rare replies
+in the trainer.
 
 ## Meaning for consumers
 
@@ -152,35 +152,33 @@ bytes, then write the minified companion. Report minified bytes and reproducible
 gzip level-9 bytes (`mtime=0`). Publish the companion, means and uncertainty
 sidecar in a single rolling-release publication call.
 
-## Re-export and rollback
+## Re-export and verify
 
 [Re-export play opening lines](../.github/workflows/reexport-play-lines.yml)
 rebuilds v2 from the pinned rolling release using `python -S -m
 artifact_pipeline.play_lines`. The exporter verifies the play sidecar by
 rebuilding it from the exact full table and means bytes. The read-only job
-checks the [v2 pin](../examples/reexport-play-lines.sha256), prints the digest
-in its log and run summary, and keeps the v1 asset as `previous-play-lines`
-for 90 days.
-After approval in `play-release`, the writer checks the downloaded file
-against the checked-in pin, verifies the v1 release, replaces the lines
-asset, and checks the resulting four assets. The resulting release uses the
-three full, means and uncertainty digests from the
-[fixed measurement manifest](../examples/fixed-play-release.sha256) and the
-lines digest from the v2 pin. The manifest still identifies the original
-measurement bundle. A fresh re-export dispatch expects the original v1 release
-and will refuse a release that already has v2 lines.
+downloads the four pinned v1-era inputs by name and stages the
+[pinned v2 file](../examples/reexport-play-lines.sha256) under an
+attempt-specific Actions artifact.
 
-For an authorized rollback, download `previous-play-lines` from the migration
-run and verify the v1 lines digest in the fixed measurement manifest. Check
-that the other three released files still match that manifest, then run the
-following command from the directory containing the recovered asset.
+Dispatch from main with `publish-lines`. After approval in `play-release`,
+the writer checks the candidate and the complete release. It appends
+`expected_play_points.lines-v2.json` and verifies all five digests. A repeat
+attempt with the five pinned assets succeeds without a release write. If
+GitHub left an empty v2 `starter` after a failed upload, the writer checks
+the four original assets, confirms the starter's state by ID, and removes
+that incomplete upload before trying again. A conflicting uploaded v2
+digest or changed original digest stops the workflow.
 
-```sh
-gh release upload expected-play-points expected_play_points.lines.json \
-  --repo markafitzgerald1/simulate-cribbage-games --clobber
+To re-verify after an interruption, run this from the checkout with Bash and
+read access. It compares GitHub's asset digests and states against both pins.
+
+```bash
+(
+  set -euo pipefail
+  manifest="$(cat examples/fixed-play-release.sha256 examples/reexport-play-lines.sha256)"
+  gh api repos/markafitzgerald1/simulate-cribbage-games/releases/tags/expected-play-points |
+    bash scripts/check_crib_release_assets.sh <(printf '%s\n' "$manifest")
+)
 ```
-
-Verify all four release assets against the fixed measurement manifest after
-upload. Restore v1 manually because the current fixed-play publisher requires
-v2 lines. Keep a copy of the v1 asset if rollback may be needed after the
-Actions artifact expires.
