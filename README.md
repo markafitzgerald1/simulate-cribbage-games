@@ -149,8 +149,8 @@ Expected-play generation also writes the compact
 [first-exchange lines companion](docs/pegging-lines.md), describing the same
 frozen policy as the play means and paired to their exact bytes. Observed thin
 cells retain counts with null conditional mean/SE; missing data is unavailable,
-never zero. Generation prints its minified and gzip sizes. The workflow
-publishes it beside the means in the same rolling-release call. The
+never zero. Generation prints its minified and gzip sizes. The generation
+workflow publishes v1 and v2 beside the means in the same release call. The
 [lines re-export workflow](.github/workflows/reexport-play-lines.yml) can
 append a versioned v2 companion from the pinned release's measurements.
 

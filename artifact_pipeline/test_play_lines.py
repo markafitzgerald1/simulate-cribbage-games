@@ -72,7 +72,7 @@ class TestPlayLines(unittest.TestCase):
         return full, means, build_lines(full, means)
 
     def test_generator_lead_counts_and_all_outcome_attribution(self):
-        full, _means, data = self._fixture()
+        full, means, data = self._fixture()
         self.assertAlmostEqual(full["A_2_3_4"][PONE]["mu"], 0.6)
         self.assertAlmostEqual(full["A_2_3_4"][DEALER]["mu"], -0.8)
         pone, dealer = data["entries"][0]
@@ -91,6 +91,22 @@ class TestPlayLines(unittest.TestCase):
         self.assertEqual(dealer[0][1] / 5, 0.6)
         self.assertAlmostEqual(dealer[0][4][0][1] / dealer[0][1], 2 / 3)
         self.assertNotIn(3, [row[0] for row in pone])
+
+        # V1 still picks the higher-count response, then the lowest tied rank.
+        full["A_2_3_4"][DEALER]["opening"]["8"]["responses"] = {"0": 1, "1": 2}
+        v1 = build_lines(full, means, version=1)
+        self.assertEqual(v1["entries"][0][0], pone)
+        self.assertEqual(
+            v1["entries"][0][1], [[8, 3, -1.333, 3.5, 1, 2], [9, 2, 0.0, 0.0, 2, 1]]
+        )
+        self.assertEqual(decode_lines(json.dumps(v1).encode(), means, version=1), v1)
+        row = v1["entries"][0][1][0]
+        for fields in ((True, 2), (4, 2), (0, 4), (0, 0), (0, True)):
+            with self.subTest(fields=fields), self.assertRaisesRegex(
+                ValueError, "Invalid modal response"
+            ):
+                row[4:] = fields
+                decode_lines(json.dumps(v1).encode(), means, version=1)
 
     def test_digest_pairs_exact_bytes_including_whitespace(self):
         _full, means, data = self._fixture()
@@ -396,6 +412,13 @@ class TestPlayLines(unittest.TestCase):
                 self.assertEqual(decode_lines(output.read_bytes(), means), expected)
                 with self.assertRaises(FileExistsError):
                     main()
+                legacy = output.with_name("expected_play_points.lines.json")
+                args[-1] = str(legacy)
+                main()
+                self.assertEqual(
+                    decode_lines(legacy.read_bytes(), means, version=1),
+                    build_lines(full, means, version=1),
+                )
             for name, contents in sources.items():
                 self.assertEqual((folder / name).read_bytes(), contents)
 

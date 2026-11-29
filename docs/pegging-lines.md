@@ -62,7 +62,8 @@ gzip bytes. Sizes vary with the observed ranks and counts.
 
 ## Migration from version 1
 
-V1 stored `response` and `response_n` as the last two Dealer columns. Existing
+V1 stores `response` and `response_n` as the last two Dealer columns. It selects
+the most observed response, breaking ties by ascending rank. Existing
 trainer builds and the v1 updater can keep using the original v1 asset.
 [cribbage-trainer#1001](https://github.com/markafitzgerald1/cribbage-trainer/issues/1001)
 must switch the updater's download to the versioned filename and validate the
@@ -117,7 +118,7 @@ with a fixed number of decimals. JSON need not retain trailing zeros. Precision
 applies only to this companion; client means and checkpoint statistics retain
 their existing precision. Counts and frequency denominators are never rounded.
 
-`decode_lines(lines_bytes, means_bytes)` in
+`decode_lines(lines_bytes, means_bytes, version=2)` in
 [`artifact_pipeline/play_lines.py`](../artifact_pipeline/play_lines.py) is the
 reference reader. It checks the schema, exact-byte pairing, declared
 columns/precision, required qualifications,
@@ -129,7 +130,7 @@ parse/validation failures; the capability is unavailable. This verifies the
 digest pairing, not numerical agreement with the means. Hash file bytes before
 parsing or serializing again: a whitespace-only means change still rejects the
 pairing. Readers must use `keys`, `roles` and `columns`, rather than inventing
-an independent enumeration.
+an independent enumeration. Use `version=1` for the legacy filename.
 
 ## Generation invariants (for simulator maintainers)
 
@@ -146,11 +147,14 @@ v3 rejects older checkpoints; missing lead/response counts cannot be filled in
 from whole-hand means. Seeded resumed sampling matches uninterrupted sampling,
 including lead and response counts and conditional moments.
 
-`--lines-output` overrides the companion path; it must differ from the full
-and client output paths. Write client means first, hash those exact on-disk
+`--lines-output` overrides the companion path and must differ from the full
+and client output paths. Both generators default to v1. The `-v2` basename
+shown above selects v2. Write client means first, hash those exact on-disk
 bytes, then write the minified companion. Report minified bytes and reproducible
-gzip level-9 bytes (`mtime=0`). Publish the companion, means and uncertainty
-sidecar in a single rolling-release publication call.
+gzip level-9 bytes (`mtime=0`). The generation workflow exports v2 from the
+same measurement after validating v1 and publishes both versions with the means
+and uncertainty sidecar in one release call. Fixed-policy bundle verification
+selects the schema by filename and rebuilds the matching companion.
 
 ## Re-export and verify
 

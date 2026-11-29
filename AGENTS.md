@@ -662,6 +662,10 @@ null mean/SE, and hash exact client means bytes. Published rounded SEs are not
 checkpoint moments. Keep the companion in the same release publication call
 for new measurements. The lines-only re-export verifies that the existing
 sidecar binds both full and client bytes before appending the v2 companion.
+The legacy and versioned filenames are format contracts. Check both generator
+entry points, the fixed-play bundle verifier, and the trainer updater whenever
+the lines schema changes. A generated replacement must stage both companions
+against its new means bytes.
 
 `generate_play_table.py` uses the analytical `E(h +/- c)` solution as its
 initial discard policy, trains a rank-only hidden-information pegging policy by

@@ -52,7 +52,7 @@ def run_smoke(output_dir: Path) -> None:
         subprocess.run(command, check=True)
     means = paths["client-output"].read_bytes()
     sidecar = decode_sidecar(paths["uncertainty-output"].read_bytes(), means)
-    lines = decode_lines(paths["lines-output"].read_bytes(), means)
+    lines = decode_lines(paths["lines-output"].read_bytes(), means, version=1)
     if (
         sidecar["record_groups"]["totals"]["record_count"] != 42
         or len(lines["entries"]) != 21

@@ -181,7 +181,7 @@ class TestFailedEnforce(unittest.TestCase):
             [[], []],
         )
         lines = decode_lines(
-            self.enforced.outputs["lines"], self.enforced.outputs["client"]
+            self.enforced.outputs["lines"], self.enforced.outputs["client"], version=1
         )
         sidecar = build_sidecar(
             "play", self.enforced.outputs["full"], self.enforced.outputs["client"]
@@ -203,7 +203,9 @@ class TestFailedEnforce(unittest.TestCase):
             sidecar["provenance"]["measured_policy"] = value
             with self.subTest(value=value):
                 with self.assertRaisesRegex(ValueError, "measured pegging policy"):
-                    decode_lines(json.dumps(lines).encode(), outputs["client"])
+                    decode_lines(
+                        json.dumps(lines).encode(), outputs["client"], version=1
+                    )
                 # Containers already fail the sidecar's scalar-provenance rule.
                 with self.assertRaisesRegex(
                     ValueError, "measured pegging policy|scalar values only"
@@ -220,7 +222,7 @@ class TestFailedEnforce(unittest.TestCase):
             else:
                 lines["provenance"]["measured_policy"] = value
                 sidecar["provenance"]["measured_policy"] = value
-            decode_lines(json.dumps(lines).encode(), outputs["client"])
+            decode_lines(json.dumps(lines).encode(), outputs["client"], version=1)
             decode_sidecar(encode_json(sidecar), outputs["client"])
 
     def test_validators_require_valid_discard_policy_fingerprint(self):
@@ -238,7 +240,9 @@ class TestFailedEnforce(unittest.TestCase):
                 with self.assertRaisesRegex(
                     ValueError, "Invalid discard policy fingerprint"
                 ):
-                    decode_lines(json.dumps(lines).encode(), outputs["client"])
+                    decode_lines(
+                        json.dumps(lines).encode(), outputs["client"], version=1
+                    )
                 with self.assertRaisesRegex(
                     ValueError,
                     "Invalid discard policy fingerprint|scalar values only",
@@ -251,7 +255,7 @@ class TestFailedEnforce(unittest.TestCase):
         del sidecar["provenance"]["measured_policy"]
         lines["provenance"].pop("discard_policy_fingerprint", None)
         sidecar["provenance"].pop("discard_policy_fingerprint", None)
-        decode_lines(json.dumps(lines).encode(), outputs["client"])
+        decode_lines(json.dumps(lines).encode(), outputs["client"], version=1)
         decode_sidecar(encode_json(sidecar), outputs["client"])
 
         full = json.loads(outputs["full"])
@@ -281,14 +285,16 @@ class TestMeasuredPolicyMatchesFingerprint(unittest.TestCase):
         )
         for run, wrong in ((failed, "trained"), (passed, "legacy-heuristic")):
             outputs = run.outputs
-            decode_lines(outputs["lines"], outputs["client"])
+            decode_lines(outputs["lines"], outputs["client"], version=1)
             sidecar = build_sidecar("play", outputs["full"], outputs["client"])
             lines = json.loads(outputs["lines"])
             lines["provenance"]["measured_policy"] = wrong
             sidecar["provenance"]["measured_policy"] = wrong
             with self.subTest(wrong=wrong):
                 with self.assertRaisesRegex(ValueError, "measured pegging policy"):
-                    decode_lines(json.dumps(lines).encode(), outputs["client"])
+                    decode_lines(
+                        json.dumps(lines).encode(), outputs["client"], version=1
+                    )
                 with self.assertRaisesRegex(ValueError, "measured pegging policy"):
                     decode_sidecar(encode_json(sidecar), outputs["client"])
 
@@ -331,7 +337,7 @@ class TestResumeAcrossModes(unittest.TestCase):
                 self.assertEqual(
                     metadata.get("promotion_gate", {}).get("mode", "off"), mode
                 )
-                lines = decode_lines(outputs["lines"], outputs["client"])
+                lines = decode_lines(outputs["lines"], outputs["client"], version=1)
                 self.assertFalse("measured_policy" in lines["provenance"])
 
 
