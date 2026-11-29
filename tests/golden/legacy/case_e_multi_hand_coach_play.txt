@@ -77,8 +77,8 @@ Pone   says 'Go'
 ---resetting play count to 0---
 Enter the card to play (legal plays = [J♥,J♦]): (Static play coach would have played the same card as user did.)
 Simulating each of the 2 possible dealer plays 10 times in order to select the play:
-J♦ first play:   -1.000 ±  0.000 game points;   -2.000 ±  0.000 Δ-peg +   +0.000 ±  0.000 Δ-hand +   +0.000 ±  0.000 crib =   -2.000 ±  0.000 overall
-J♥ first play:   -1.000 ±  0.000 game points;   -2.000 ±  0.000 Δ-peg +   +0.000 ±  0.000 Δ-hand +   +0.000 ±  0.000 crib =   -2.000 ±  0.000 overall
+J♦ first play:   +1.000 ±  0.000 game points;   -2.000 ±  0.000 Δ-peg +   +4.000 ±  0.000 Δ-hand +   +0.000 ±  0.000 crib =   +2.000 ±  0.000 overall
+J♥ first play:   +1.000 ±  0.000 game points;   -2.000 ±  0.000 Δ-peg +   +4.000 ±  0.000 Δ-hand +   +0.000 ±  0.000 crib =   +2.000 ±  0.000 overall
 (Dynamic play coach disagrees with static play coach and would have instead played: J♦.)
 Dealer plays J♥ for 10 ([2♥,4♠,Q♦,T♠,2♠,Go,A♠,Go,Go];[J♥])
 Pone   says 'Go'
