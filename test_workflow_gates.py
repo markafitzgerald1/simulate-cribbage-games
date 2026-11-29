@@ -395,6 +395,12 @@ class TestPlayReleaseWorkflow(unittest.TestCase):
     def command(self, name: str) -> list[str]:
         return shlex.split(self.generate[name]["run"].replace("\\\n", ""))
 
+    def test_release_uses_one_bundle_publisher(self) -> None:
+        actions = [step.get("uses", "") for step in self.release.values()]
+        self.assertFalse(any("release" in action for action in actions))
+        command = "scripts.publish_release_bundle expected-play-points"
+        self.assertTrue(command in self.release["Publish play snapshot"]["run"])
+
     def test_v3_replaces_the_released_table_only_on_request(self) -> None:
         # Catches a schedule that would replace the fixed CFR policy's table,
         # or a manual run that replaces it without asking for that.
@@ -453,11 +459,8 @@ class TestPlayReleaseWorkflow(unittest.TestCase):
             self.release["Download promotion gate summary"]["with"]["name"],
             self.generate["Upload promotion gate summary"]["with"]["name"],
         )
-        body = self.release["Publish rolling release"]["with"]["body"]
-        self.assertTrue("${{ steps.gate_summary.outputs.text }}" in body)
-        self.assertEqual(
-            self.release["Capture promotion gate summary"]["id"], "gate_summary"
-        )
+        command = self.release["Publish play snapshot"]["run"]
+        self.assertTrue("expected-play-points expected_play_points.gate.md" in command)
 
 
 class TestDiagnosticWorkflow(unittest.TestCase):

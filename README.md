@@ -150,7 +150,7 @@ Expected-play generation also writes the compact
 frozen policy as the play means and paired to their exact bytes. Observed thin
 cells retain counts with null conditional mean/SE; missing data is unavailable,
 never zero. Generation prints its minified and gzip sizes. The workflow
-publishes it beside the means in the same rolling-release call.
+publishes it beside the means in one verified play snapshot.
 
 The experimental shared-rank crib decomposition is isolated in
 `artifact_pipeline/crib_decomposition.py`. It is an opt-in library for the
@@ -416,9 +416,12 @@ enforced table drops all of these labels.
 A production run of `generate-play-artifact.yml` uses
 `--promotion-gate=enforce`, so its table is measured with whichever pegging
 player passed: the trained policies, or the legacy heuristic when they lose to
-it. The workflow is manual, with no schedule, and replaces the released table
-only when dispatched from main with `replace_release`; the release otherwise
-keeps the fixed CFR policy's table. Its release notes state the gate outcome, the measured policy and
+it. A manual dispatch from main with `replace_release` publishes a snapshot
+under `expected-play-points-snapshot-<id>`. Read the JSON release body at
+`expected-play-points-current` once, then fetch all files from its `tag` and
+verify their digests in `assets`. The trainer's current updater still reads
+the legacy `expected-play-points` downloads. Snapshot notes state the gate
+outcome, the measured policy and
 the trained-minus-heuristic advantages per seat and for both seats. The bounded
 pull-request run stays in report mode and writes the same summary, so every
 pull request exercises it.
