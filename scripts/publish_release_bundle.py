@@ -91,7 +91,8 @@ def publish(api, channel, commit, notes, paths, bindings=()):
             expected[name] = "sha256:" + hashlib.file_digest(file, "sha256").hexdigest()
     for companion, field, source in bindings:
         metadata = json.loads(files[companion].read_bytes())
-        if "sha256:" + metadata.get(field, "") != expected[source]:
+        source_digest = expected[source].removeprefix("sha256:")
+        if not isinstance(metadata, dict) or metadata.get(field) != source_digest:
             raise ValueError(f"{companion} has the wrong {field}")
 
     pointer_tag = f"{channel}-current"
@@ -117,7 +118,7 @@ def publish(api, channel, commit, notes, paths, bindings=()):
     if pointer is None:
         api.create(pointer_tag, commit, body, draft=False)
     else:
-        api.edit(pointer, body=body)
+        api.edit(pointer, body=body, prerelease=True, make_latest="false")
     confirmed = api.tagged(pointer_tag)
     if confirmed is None or confirmed["body"] != body:
         raise ValueError("Published release pointer did not match")

@@ -202,38 +202,44 @@ jobs:
         with:
           python-version-file: .python-version
 
+      # Keep files from the generation job out of the publisher's code paths.
       - name: Download full table
         uses: actions/download-artifact@v8
         with:
           name: expected-play-points
+          path: candidate
 
       - name: Download lean client table
         uses: actions/download-artifact@v8
         with:
           name: expected-play-points-client
+          path: candidate
 
       - name: Download uncertainty sidecar
         uses: actions/download-artifact@v8
         with:
           name: expected-play-points-uncertainty
+          path: candidate
 
       - name: Download opening lines
         uses: actions/download-artifact@v8
         with:
           name: expected-play-points-lines
+          path: candidate
 
       - name: Download promotion gate summary
         uses: actions/download-artifact@v8
         with:
           name: expected-play-points-gate
+          path: candidate
 
       - name: Publish play snapshot
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python -m scripts.publish_release_bundle expected-play-points expected_play_points.gate.md \
-            expected_play_points.json expected_play_points.client.json \
-            expected_play_points.uncertainty.json expected_play_points.lines.json \
+          python -I scripts/publish_release_bundle.py expected-play-points candidate/expected_play_points.gate.md \
+            candidate/expected_play_points.json candidate/expected_play_points.client.json \
+            candidate/expected_play_points.uncertainty.json candidate/expected_play_points.lines.json \
             --bind expected_play_points.uncertainty.json source_full_sha256 expected_play_points.json \
             --bind expected_play_points.uncertainty.json means_sha256 expected_play_points.client.json \
             --bind expected_play_points.lines.json means_sha256 expected_play_points.client.json

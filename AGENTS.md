@@ -663,6 +663,8 @@ checkpoint moments. Keep the companion in the same release snapshot.
 For play generation, verify exact draft and published inventories before
 advancing the channel pointer. Serialize writers and retain prior snapshots
 so readers can finish fetching the release they resolved.
+Extract generated artifacts into a dedicated data directory and run the
+checked-out publisher in isolated Python when the release job has a write token.
 
 `generate_play_table.py` uses the analytical `E(h +/- c)` solution as its
 initial discard policy, trains a rank-only hidden-information pegging policy by
