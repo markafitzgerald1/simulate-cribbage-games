@@ -3,7 +3,7 @@
 Exact output can't be compared here, unlike the single-process golden
 cases: spawned workers don't inherit the parent's random seed, and their
 progress output interleaves. The test checks invariants of the final
-summary instead.
+summary and checks that both workers read populated tallies.
 """
 
 import os
@@ -13,7 +13,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import suppress
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 LEGACY_SIMULATOR = Path(__file__).resolve().parent / "simulate_cribbage_games.py"
 TALLY_SHELF = "start_of_hand_position_results_tallies_shelf"
@@ -34,14 +37,29 @@ COMMAND = (
 )
 
 
-def run_two_workers(working_directory: str) -> subprocess.CompletedProcess[str]:
-    """Run COMMAND, killing the whole process group if it hangs.
+def read_tally() -> SimpleNamespace:
+    # One write per read keeps the worker IDs intact on the shared pipe.
+    os.write(2, f"Tally read by worker {os.getpid()}\n".encode("ascii"))
+    return SimpleNamespace(first_pone_wins=1, first_dealer_wins=0)
 
-    A plain timeout kills only the parent and leaves hung workers behind,
-    so the run gets its own session and the group is killed on timeout.
+
+class TallyProbe:
+    """Report which worker deserializes the tally from the shelf."""
+
+    def __reduce__(self):
+        return read_tally, ()
+
+
+def run_two_workers(
+    working_directory: str, *options: str
+) -> subprocess.CompletedProcess[str]:
+    """Run COMMAND in its own session for group cleanup on failure.
+
+    Killing only the simulator would leave its workers behind, and the
+    session keeps terminal interrupts from reaching the workers directly.
     """
     with subprocess.Popen(
-        [sys.executable, str(LEGACY_SIMULATOR), *COMMAND],
+        [sys.executable, str(LEGACY_SIMULATOR), *COMMAND, *options],
         cwd=working_directory,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
@@ -56,9 +74,12 @@ def run_two_workers(working_directory: str) -> subprocess.CompletedProcess[str]:
     ) as process:
         try:
             stdout, stderr = process.communicate(timeout=TIMEOUT_SECONDS)
-        except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGKILL)
+        except (subprocess.TimeoutExpired, KeyboardInterrupt) as error:
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
             stdout, stderr = process.communicate()
+            if isinstance(error, KeyboardInterrupt):
+                raise
             raise AssertionError(
                 f"two-worker run hung for {TIMEOUT_SECONDS} s; stderr:\n{stderr}"
             ) from None
@@ -69,18 +90,27 @@ def run_two_workers(working_directory: str) -> subprocess.CompletedProcess[str]:
 class TestLegacyMultiprocessRun(unittest.TestCase):
     """A two-worker run completes and reports every game."""
 
-    def assert_completes(self, shelf_entries: dict[str, int]) -> None:
+    def assert_completes(
+        self, shelf_entries: dict[str, TallyProbe], *options: str
+    ) -> subprocess.CompletedProcess[str]:
         with tempfile.TemporaryDirectory() as working_directory:
             with shelve.open(
                 os.path.join(working_directory, TALLY_SHELF), flag="c"
             ) as shelf:
                 shelf.update(shelf_entries)
-            result = run_two_workers(working_directory)
+            result = run_two_workers(working_directory, *options)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("Traceback", result.stderr)
         lines = result.stdout.splitlines()
         completion = f"Simulated {GAME_COUNT} games with 2 worker processes "
         self.assertTrue(lines[-1].startswith(completion), result.stdout)
+        return result
+
+    def test_empty_shelf(self) -> None:
+        # The README's setup creates an empty shelf, which compared equal to
+        # the empty statistics proxy and was swapped for the shelf's path.
+        result = self.assert_completes({})
+        lines = result.stdout.splitlines()
         final_summary = lines[
             lines.index(
                 f"Mean play statistics 95% confidence intervals (n = {GAME_COUNT}):"
@@ -90,14 +120,38 @@ class TestLegacyMultiprocessRun(unittest.TestCase):
         zero_crib = "First Pone                    Crib  points:   +0.00000 ±  0.00000"
         self.assertEqual(final_summary.count(zero_crib), 1, result.stdout)
 
-    def test_empty_shelf(self) -> None:
-        # The README's setup creates an empty shelf, which compared equal to
-        # the empty statistics proxy and was swapped for the shelf's path.
-        self.assert_completes({})
-
     def test_non_empty_shelf(self) -> None:
-        self.assert_completes({"not a position": 0})
+        result = self.assert_completes(
+            {"0-0[D]": TallyProbe()}, "--show-calc-cache-usage-stats"
+        )
+        reads = [
+            line
+            for line in result.stderr.splitlines()
+            if line.startswith("Tally read by worker ")
+        ]
+        self.assertEqual(len(set(reads)), 2, result.stderr)
+
+    def test_interrupt_kills_and_reaps_process_group(self) -> None:
+        with (
+            mock.patch.object(subprocess, "Popen") as popen,
+            mock.patch.object(os, "killpg") as kill_group,
+        ):
+            process = popen.return_value.__enter__.return_value
+            process.communicate.side_effect = [KeyboardInterrupt, ("", "")]
+            calls = mock.Mock()
+            calls.attach_mock(process.communicate, "communicate")
+            calls.attach_mock(kill_group, "kill_group")
+            with self.assertRaises(KeyboardInterrupt):
+                run_two_workers(".")
+            self.assertEqual(
+                calls.mock_calls,
+                [
+                    mock.call.communicate(timeout=TIMEOUT_SECONDS),
+                    mock.call.kill_group(process.pid, signal.SIGKILL),
+                    mock.call.communicate(),
+                ],
+            )
 
 
 if __name__ == "__main__":
-    unittest.main()
+    unittest.main(module="test_legacy_multiprocess")

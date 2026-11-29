@@ -470,11 +470,12 @@ identity, never with the tuple's `.index()`, which compares by equality: an empt
 the tuple (#278). Test multi-process runs by invariants of the final summary, such as the
 game count, not by golden snapshots, because spawned workers do not inherit the
 parent's random seed and their output interleaves. Run such a test in its own
-session and kill the process group on timeout: a worker that raises while
-holding the statistics lock leaves the others blocked and the parent waiting
-forever, and a plain timeout kills only the parent. Set `PYTHONUNBUFFERED` for
-such a test, so that workers' summaries reach a pipe in lock order; `-u` does
-not reach spawned workers.
+session and kill the process group on timeout or interrupt: a worker that raises
+while holding the statistics lock leaves the others blocked and the parent
+waiting forever. A plain timeout kills only the parent. Set `PYTHONUNBUFFERED`
+so that workers' summaries reach a pipe in lock order; `-u` does not reach
+spawned workers. Verify that both workers actually read a populated shelf,
+since they can still finish every game with an empty mapping.
 
 ## Code Style And Documentation
 
