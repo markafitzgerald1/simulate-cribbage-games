@@ -34,6 +34,14 @@ attaches the original export ZIP as `pegging-policy-shards.zip`. Extract it
 to obtain `shards.json` and the original per-hand gzip files for vendoring.
 The ZIP keeps the release within GitHub's 1,000-asset limit.
 
+The workflow checks the current asset inventory before writing and saves the
+previous ZIP and notes as a workflow artifact. First publication stays a draft
+until the uploaded ZIP passes its digest check. For replacements, the old ZIP
+keeps its public name during upload and digest verification. The final rename
+uses two API calls, so the canonical download URL can briefly be unavailable.
+If publication is interrupted, a fresh approved dispatch with the same pins
+can pick up the staged ZIP and complete the replacement.
+
 ## Files
 
 The output folder holds `shards.json` and one file per own-hand menu, named

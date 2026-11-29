@@ -75,6 +75,8 @@ default skill for documentation and Python backend work.
 For pegging-policy shard publication changes, verify the pinned ZIP itself,
 the index inside it, and every indexed gzip digest. The release uses the ZIP
 as a single asset because the shard count exceeds GitHub's per-release limit.
+Test the release steps against unexpected assets and failed uploads. Check that
+the old ZIP and notes survive and that a fresh approved dispatch can recover.
 
 ## Skill Authoring Rules
 

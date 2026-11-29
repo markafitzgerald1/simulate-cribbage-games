@@ -67,14 +67,7 @@ jobs:
         id: previous
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          release="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
-            jq -c '.[][] | select(.tag_name == "pegging-policy-shards")')"
-          if [[ -n "$release" ]]; then
-            gh release download pegging-policy-shards --repo "$GITHUB_REPOSITORY" --dir previous
-            jq -r '.body // ""' <<< "$release" > previous/release-notes.md
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          fi
+        run: bash scripts/publish_policy_shards.sh backup
       - name: Preserve the release this would replace
         if: steps.previous.outputs.exists == 'true'
         uses: actions/upload-artifact@v7
@@ -122,15 +115,9 @@ jobs:
             printf -- "- Artifact ZIP SHA-256: \`%s\`\n- shards.json SHA-256: \`%s\`\n" "$digest" "$index_digest"
           } > release-notes.md
       - name: Publish the rolling release
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: pegging-policy-shards
-          target_commitish: ${{ github.sha }}
-          name: Pegging Policy Shards
-          body_path: release-notes.md
-          files: ${{ env.ARCHIVE }}
-          fail_on_unmatched_files: true
-          make_latest: false
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish_policy_shards.sh publish
       - name: Verify the attached release asset
         env:
           GH_TOKEN: ${{ github.token }}
