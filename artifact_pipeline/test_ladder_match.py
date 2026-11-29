@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 import math
+import os
+from pathlib import Path
 import random
+from shutil import rmtree
+import signal
 import statistics
+from tempfile import mkdtemp
+from threading import Barrier, Event
 import unittest
 from unittest.mock import patch
 
@@ -30,6 +38,8 @@ from artifact_pipeline.ladder_match import (
     run_match,
 )
 from artifact_pipeline.pegging import LegacyHeuristicPolicy
+from artifact_pipeline.six_layer_policy import SixLayerPolicy
+from artifact_pipeline.test_fixed_policy_fixtures import make_bundle
 
 
 class CountingHeuristic(LegacyHeuristicPolicy):
@@ -204,9 +214,23 @@ class TestRunMatch(unittest.TestCase):
         self.assertEqual(chunk, play_pairs(HEURISTIC, RANDOM, range(2, 5), 3))
         self.assertEqual(chunk.summary()["pairs"], 3)
 
-    def test_a_parallel_match_leaves_no_shared_state(self):
-        run_match(HEURISTIC, RANDOM, 4, 3, workers=2)
-        self.assertEqual(_FORKED_MATCH, {})
+    def test_abrupt_worker_exit_fails_the_match(self):
+        def exit_worker(*_args):
+            os._exit(1)
+
+        def deadline(*_args):
+            self.fail("The parent hung after a worker exited")
+
+        # cspell:words SIGALRM
+        previous = signal.signal(signal.SIGALRM, deadline)
+        signal.alarm(5)
+        try:
+            with patch("artifact_pipeline.ladder_match.play_game", new=exit_worker):
+                with self.assertRaises(BrokenProcessPool):
+                    run_match(HEURISTIC, RANDOM, 4, 3, workers=2)
+        finally:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, previous)
 
     def test_each_pair_plays_both_seatings_on_its_own_seed(self):
         with patch("artifact_pipeline.ladder_match.play_game", wraps=play_game) as spy:
@@ -303,6 +327,58 @@ class TestRunMatch(unittest.TestCase):
                 chunk_ranges(pairs, chunks)
 
 
+class TestMappedPolicyMatches(unittest.TestCase):
+    def setUp(self):
+        root = Path(mkdtemp())
+        self.addCleanup(rmtree, root)
+        policy = self.enterContext(SixLayerPolicy(make_bundle(root)))
+        self.counted = LadderPlayer("CFR", RandomDiscardRule(), policy)
+        self.expected = [run_match(self.counted, RANDOM, 4, seed) for seed in (3, 4)]
+        self.assertNotEqual(*self.expected)
+
+    def test_concurrent_parallel_matches_use_their_own_inputs(self):
+        starting = Barrier(2, timeout=5)
+
+        def start_together(**kwargs):
+            starting.wait()
+            return ProcessPoolExecutor(**kwargs)
+
+        with patch(
+            "artifact_pipeline.ladder_match.ProcessPoolExecutor", new=start_together
+        ):
+            with ThreadPoolExecutor(2) as callers:
+                matches = [
+                    callers.submit(run_match, self.counted, RANDOM, 4, seed, workers=2)
+                    for seed in (3, 4)
+                ]
+                self.assertEqual([match.result() for match in matches], self.expected)
+        self.assertEqual(_FORKED_MATCH, {})
+
+    def test_concurrent_serial_matches_keep_their_own_counts(self):
+        playing, release = Event(), Event()
+
+        def pause_first_game(*args):
+            if not playing.is_set():
+                playing.set()
+                release.wait(5)
+            return play_game(*args)
+
+        with patch("artifact_pipeline.ladder_match.play_game", new=pause_first_game):
+            with ThreadPoolExecutor(2) as callers:
+                first = callers.submit(run_match, self.counted, RANDOM, 4, 3)
+                try:
+                    self.assertTrue(playing.wait(5))
+                    second = callers.submit(run_match, self.counted, RANDOM, 4, 4)
+                    # Without isolation, the second match finishes inside the first.
+                    try:
+                        second.result(timeout=1)
+                    except TimeoutError:
+                        pass
+                finally:
+                    release.set()
+                self.assertEqual([first.result(), second.result()], self.expected)
+
+
 class TestRunLadder(unittest.TestCase):
     def test_adjacent_rungs_and_cross_table_on_independent_deals(self):
         middle = LadderPlayer("middle", RandomDiscardRule(), LegacyHeuristicPolicy())
@@ -330,6 +406,10 @@ class TestRunLadder(unittest.TestCase):
             seed = match_seed(6, above.name, below.name)
             self.assertEqual(
                 cross[(above.name, below.name)], run_match(above, below, 12, seed)
+            )
+            self.assertEqual(
+                cross[(below.name, above.name)],
+                cross[(above.name, below.name)].inverted(),
             )
         self.assertEqual(
             run_ladder([RANDOM, middle], 12, 6),

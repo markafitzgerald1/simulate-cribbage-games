@@ -7,16 +7,19 @@ spread of the per-pair results: treating the two games of a pair as
 independent would misstate it, because they share the cards.
 
 Each match in a ladder draws its own pair seeds from the two players' names,
-so cells of the cross table are independent samples: their standard errors
-combine by adding variances, for example along the ladder.
+so variances add for sums across distinct matches. Mirrored cells use the
+same deal pairs and report opposite sides of one match.
 """
 
 from __future__ import annotations
 
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field, replace
+from functools import partial
 import math
 import multiprocessing
+from threading import Lock
 from typing import Any, Mapping, Sequence
 
 from artifact_pipeline.ladder_game import (
@@ -30,6 +33,8 @@ from artifact_pipeline.pegging import _stable_seed
 # Players can hold memory-mapped policy files that cannot be pickled, so
 # workers are forked; each worker's initializer stores its match here.
 _FORKED_MATCH: dict[str, Any] = {}
+_SERIAL_MATCH_LOCK = Lock()
+_FORK_START_LOCK = Lock()
 
 
 @dataclass(frozen=True)
@@ -246,11 +251,18 @@ def play_pairs(
     seed: int,
     target_score: int = TARGET_SCORE,
 ) -> MatchAccumulator:
-    """Play the given deal pairs serially.
+    """Play deal pairs in the caller, with exclusive access to match counters."""
+    with _SERIAL_MATCH_LOCK:
+        return _play_pairs(player_a, player_b, pair_range, seed, target_score)
 
-    Resets the decision counters of counting policies first, so the
-    counts cover these pairs only, in a worker or in the calling process.
-    """
+
+def _play_pairs(
+    player_a: LadderPlayer,
+    player_b: LadderPlayer,
+    pair_range: range,
+    seed: int,
+    target_score: int,
+) -> MatchAccumulator:
     counting = _counting_policies((player_a, player_b))
     for policy in counting.values():
         policy.reset_counts()
@@ -273,7 +285,8 @@ def _set_forked_match(match: Mapping[str, Any]) -> None:
 
 
 def _play_forked_chunk(pair_range: range) -> MatchAccumulator:
-    return play_pairs(pair_range=pair_range, **_FORKED_MATCH)
+    # Workers own their counters and can inherit the caller's lock held.
+    return _play_pairs(pair_range=pair_range, **_FORKED_MATCH)
 
 
 def chunk_ranges(pairs: int, chunks: int) -> list[range]:
@@ -314,15 +327,19 @@ def run_match(  # pylint: disable=too-many-arguments
         "seed": seed,
         "target_score": target_score,
     }
-    # Forked workers inherit the initializer's arguments without pickling,
-    # and only the workers hold the match, so concurrent matches in one
-    # process cannot see each other's.
-    context = multiprocessing.get_context("fork")
-    with context.Pool(min(workers, pairs), _set_forked_match, (match,)) as pool:
-        partials = pool.map(_play_forked_chunk, chunk_ranges(pairs, workers * 4))
+    # Forked workers inherit their own initializer arguments without pickling.
+    # The executor fails the match if a worker exits before returning a chunk.
     total = MatchAccumulator()
-    for partial in partials:
-        total.merge(partial)
+    with ProcessPoolExecutor(
+        max_workers=min(workers, pairs),
+        mp_context=multiprocessing.get_context("fork"),
+        initializer=partial(_set_forked_match, match),
+    ) as pool:
+        # The first submission forks the workers. Serialize startup across pools.
+        with _FORK_START_LOCK:
+            chunks = pool.map(_play_forked_chunk, chunk_ranges(pairs, workers * 4))
+        for chunk in chunks:
+            total.merge(chunk)
     return total
 
 
@@ -340,8 +357,8 @@ def run_ladder(  # pylint: disable=too-many-arguments
     Players are ordered from the bottom rung up. The result holds both
     orientations of every match played, keyed (player, opponent). Each
     match is seeded from the ladder seed and its two players' names, in
-    either order, so matches are independent of each other and of which
-    other rungs the ladder holds.
+    either order. Distinct matches have independent deals, and mirrored
+    cells are exact transforms of one match.
     """
     names = [player.name for player in players]
     if len(players) < 2 or len(set(names)) != len(names):
