@@ -118,8 +118,15 @@ jobs:
             jq -e --arg tag "$TAG" 'select(.tag_name == $tag and .draft == true and .prerelease == true)' |
             bash ../scripts/check_crib_release_assets.sh ZIP-SHA256SUMS
           check_tag
-          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$id" \
+          # The release API cannot condition publication on the existing ref's SHA.
+          if ! gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$id" \
             -F draft=false -f make_latest=false |
             jq -e --arg tag "$TAG" 'select(.tag_name == $tag and .draft == false and .prerelease == true)' |
-            bash ../scripts/check_crib_release_assets.sh ZIP-SHA256SUMS
-          check_tag
+            bash ../scripts/check_crib_release_assets.sh ZIP-SHA256SUMS; then
+            echo "::error::Release $id for $TAG may already be public. Publication or asset verification failed. Follow docs/fixed-play-archives.md before using the archive."
+            exit 1
+          fi
+          if ! check_tag; then
+            echo "::error::Release $id was published, but refs/tags/$TAG could not be verified at $GITHUB_SHA. Follow docs/fixed-play-archives.md before using the archive."
+            exit 1
+          fi

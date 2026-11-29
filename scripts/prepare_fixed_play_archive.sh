@@ -55,7 +55,11 @@ mkdir archive
   else
     population=a956301cc916cfbf147dd14bff12dc0d3cf29b006a29eda2da7460bb178d12bf
     actual="$(unzip -p cfr-prior.zip population.json | sha256sum)"
-    [[ "${actual%% *}" == "$population" ]] || { echo 'population.json digest mismatch' >&2; exit 1; }
+    if [[ "${actual%% *}" != "$population" ]]; then
+      printf 'population.json digest mismatch (expected %s, got %s)\n' \
+        "$population" "${actual%% *}" >&2
+      exit 1
+    fi
     printf '\nAttempt 1 prior job 138204281821 logged population.json SHA-256 %s.\n' \
       "$population" >> provenance.md
   fi

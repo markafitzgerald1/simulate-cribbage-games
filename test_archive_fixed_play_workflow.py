@@ -240,15 +240,29 @@ esac
                     self.assertEqual(tag_attempted.exists(), stage >= 1)
                     self.assertEqual(created.exists(), stage >= 2)
                     self.assertEqual(published.exists(), stage >= 3)
+                    if mode in ("bad-publication", "still-draft"):
+                        self.assertTrue(
+                            b"::error::Release 3 for test may already be public."
+                            in result.stdout,
+                            result.stdout,
+                        )
+                    elif mode == "moved-after":
+                        self.assertTrue(
+                            b"::error::Release 3 was published, but refs/tags/test "
+                            b"could not be verified at commit." in result.stdout,
+                            result.stdout,
+                        )
                 for marker in (tag_attempted, created, published):
                     marker.unlink(missing_ok=True)
 
     def test_committed_pins_identify_all_source_archives(self) -> None:
         examples = ROOT / "examples"
         pins = json.loads((examples / "fixed-play-inputs.json").read_text())
-        for key in ("input_run_id", "input_artifact_id"):
-            self.assertIs(type(pins[key]), int, key)
-            self.assertGreater(pins[key], 0, key)
+        self.assertIs(type(pins["input_run_id"]), int)
+        self.assertGreater(pins["input_run_id"], 0)
+        # Artifact IDs observed in the source runs' Actions API responses.
+        self.assertIs(type(pins["input_artifact_id"]), int)
+        self.assertEqual(pins["input_artifact_id"], 14983523638)
         for key in ("input_archive_sha256", "policy_manifest_sha256"):
             self.assertIsInstance(pins[key], str, key)
             self.assertRegex(pins[key], r"\A[0-9a-f]{64}\Z", key)
@@ -257,12 +271,14 @@ esac
             for line in (examples / "cfr-solve-archives.txt").read_text().splitlines()
         ]
         self.assertCountEqual(
-            [name for _, name, _ in rows],
-            ["cfr-prior", "cfr-inputs", "cfr-evidence-first"],
+            [(artifact_id, name) for artifact_id, name, _ in rows],
+            [
+                ("14888807467", "cfr-prior"),
+                ("14890903059", "cfr-inputs"),
+                ("14891077538", "cfr-evidence-first"),
+            ],
         )
-        self.assertEqual(len({artifact_id for artifact_id, _, _ in rows}), len(rows))
-        for artifact_id, _, digest in rows:
-            self.assertRegex(artifact_id, r"\A[1-9][0-9]*\Z")
+        for _, _, digest in rows:
             self.assertRegex(digest, r"\A[0-9a-f]{64}\Z")
 
 
@@ -420,7 +436,6 @@ esac
             {"corrupt_zip": True},
             {"member": ("other.json", b"{}")},
             {"member": ("policy.json", b'{"wrong":true}')},
-            {"selection": "solve", "member": ("population.json", b"{}")},
         ):
             with self.subTest(changes=changes), tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
@@ -430,3 +445,18 @@ esac
                 self.assertTrue("/artifacts/19/zip" in calls, calls)
                 self.assertFalse((root / "archive output").exists())
                 self.assertFalse((root / "archive/SHA256SUMS").exists())
+
+    def test_rejects_population_against_source_job_digest(self) -> None:
+        # Independent digest from the prior job's log (job 138204281821).
+        expected = "a956301cc916cfbf147dd14bff12dc0d3cf29b006a29eda2da7460bb178d12bf"
+        diagnostic = f"population.json digest mismatch (expected {expected},"
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            result = self.prepare(
+                root, selection="solve", member=("population.json", b"{}")
+            )
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertTrue("cfr-prior.zip: OK" in result.stdout, result.stdout)
+            self.assertTrue(diagnostic in result.stderr, result.stderr)
+            self.assertFalse((root / "archive output").exists())
+            self.assertFalse((root / "archive/SHA256SUMS").exists())
