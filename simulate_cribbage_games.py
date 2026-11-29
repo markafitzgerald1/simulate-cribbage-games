@@ -3602,6 +3602,7 @@ def player_select_kept_cards_based_on_simulation(
     hide_missing_incomplete_game_wins_and_game_points_estimates: bool,
     start_of_hand_position_results_tallies: shelve.Shelf,
 ):
+    del tally_start_of_hand_position_results  # Only outer games write tallies.
     total_discard_simulation_count: int = possible_discard_count * simulated_hand_count
     if not hide_hand:
         print(
@@ -3647,7 +3648,7 @@ def player_select_kept_cards_based_on_simulation(
         None,
         None,
         None,
-        tally_start_of_hand_position_results,
+        False,
         (
             estimate_first_pone_incomplete_game_wins_and_game_points
             if player == PONE
