@@ -46,6 +46,15 @@ in one update. Earlier download links keep working. A fresh approved
 dispatch can reuse a verified upload or use a fresh name for a failed
 upload, including when its pins have changed.
 
+Let a publication run finish rather than cancel it. Accepted edge case, on
+the first publication only: if a run is cancelled while creating the draft
+and another is dispatched at once, GitHub can complete both requests. Every
+retry then stops with `Duplicate rolling release`. To recover, open the
+repository's releases page, delete the extra `pegging-policy-shards` draft
+(never a published release), and dispatch again. Cancelling a later run and
+dispatching at once can also leave `Current ZIP` naming an older verified
+ZIP; a further approved dispatch restores it.
+
 ## Files
 
 The output folder holds `shards.json` and one file per own-hand menu, named
