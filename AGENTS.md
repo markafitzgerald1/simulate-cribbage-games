@@ -450,14 +450,14 @@ unit tests, and never write a unit test that expects a known bug. Its seeded,
 single-process cases run in a temporary working directory with an empty tally
 shelf, which a case may first fill with seeded setup commands: incomplete-game
 estimate lookups all miss on an empty shelf, so a test of that path without a
-tally step exercises only the miss branch. The harness runs each command in its
-own process group and kills the group on timeout, because killing only the
-direct child leaves the processes it started running. A new session also
-stops the child receiving Ctrl-C, so any other exception must kill the group
-too. Regenerate only with `--regenerate <case>` for cases the edit is
-expected to change, after showing that every other case still matches. The two
-README commands with `--process-count 2` run with one process in this suite,
-which leaves multi-process paths uncovered.
+tally step exercises only the miss branch. On timeout or another exception,
+the harness sends SIGTERM to the process group and gives Python's resource
+tracker time to unlink registered semaphores before sending SIGKILL. Defer
+SIGINT until the launcher has the child handle, since the new session no
+longer receives terminal Ctrl-C. Regenerate only with `--regenerate <case>` for
+cases the edit is expected to change, after showing that every other case still
+matches. The two README commands with `--process-count 2` run with one process
+in this suite, which leaves multi-process paths uncovered.
 
 Near the end of this section, observe these boundaries: agents must never
 attempt to format, lint, refactor, reorganize, modernize, or mechanically clean

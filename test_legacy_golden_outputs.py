@@ -10,11 +10,9 @@ directory with an empty tally shelf, ``PYTHONHASHSEED=0``, and a fixed
 with ``GOLDEN_SETUP`` commands runs them first, seeded the same way, in the
 same directory; only the case's own output is compared.
 
-Case F covers the incomplete-game estimates path with simulation-based discard
-and play. Estimate lookups all miss on an empty shelf, so its setup tallies
-2,000 games first. Many lookups still miss, and the golden records those
-messages too. Its simulation counts are far below the README command's, to
-keep the case short.
+Case F uses simulation-based discard and play with incomplete-game estimates.
+It tallies 2,000 games first so some lookups hit. The golden records misses
+and game-point statistics. A separate check asserts the estimated win rates.
 
 These golden files record what the legacy simulator does now, not what it should
 do. They exist to catch unintended changes, and they are not evidence that
@@ -55,15 +53,19 @@ import argparse
 import contextlib
 import difflib
 import fcntl
+from multiprocessing import synchronize
 import os
 from pathlib import Path
 import re
+import select
 import shelve
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -530,43 +532,24 @@ GOLDEN_CASES: dict[str, list[str]] = {
         "--initial-dealer-score",
         "100",
     ],
-    "case_f_multi_hand_sim_estimates": [
-        "--process-count",
-        "1",
-        "--game-count",
-        "1",
-        "--unlimited-hands-per-game",
-        "--first-pone-discard-based-on-simulations",
-        "4",
-        "--first-pone-play-based-on-simulations",
-        "10",
-        "--first-dealer-discard-based-on-simulations",
-        "4",
-        "--first-dealer-play-based-on-simulations",
-        "10",
-        "--estimate-first-pone-incomplete-game-wins-and-game-points",
-        "--estimate-first-dealer-incomplete-game-wins-and-game-points",
-        "--hide-play-actions",
-    ],
+    "case_f_multi_hand_sim_estimates": (
+        "--process-count 1 --game-count 1 --unlimited-hands-per-game "
+        "--first-pone-discard-based-on-simulations 4 --first-pone-play-based-on-simulations 10 "
+        "--first-dealer-discard-based-on-simulations 4 --first-dealer-play-based-on-simulations 10 "
+        "--estimate-first-pone-incomplete-game-wins-and-game-points "
+        "--estimate-first-dealer-incomplete-game-wins-and-game-points --hide-play-actions"
+    ).split(),
 }
 
-# Seeded commands run in a case's temporary directory before the case itself.
-# Case F's estimates read start-of-hand tallies, and every lookup misses on the
-# empty shelf, so a tallying run (which tallies only with one process, default
-# strategies, zero initial scores and no fixed cards) fills the shelf first.
+# The simulator tallies with one process, default strategies, zero initial
+# scores and no fixed cards.
 GOLDEN_SETUP: dict[str, list[list[str]]] = {
     "case_f_multi_hand_sim_estimates": [
-        [
-            "--process-count",
-            "1",
-            "--game-count",
-            "2000",
-            "--unlimited-hands-per-game",
-            "--tally-start-of-hand-position-results",
-            "--hide-first-pone-hands",
-            "--hide-first-dealer-hands",
-            "--hide-play-actions",
-        ],
+        (
+            "--process-count 1 --game-count 2000 --unlimited-hands-per-game "
+            "--tally-start-of-hand-position-results "
+            "--hide-first-pone-hands --hide-first-dealer-hands --hide-play-actions"
+        ).split(),
     ],
 }
 
@@ -611,33 +594,62 @@ def run_in_process_group(
     input_text: str | None,
     timeout: float,
 ) -> subprocess.CompletedProcess[str]:
-    """Run ``command`` in its own session and kill that whole group on failure.
-
-    ``subprocess.run`` kills only the direct child on timeout, so processes the
-    child started (for example simulator workers) survive it. Any other
-    exception while waiting kills the group too: in its own session, the child
-    no longer receives a terminal's Ctrl-C. A Ctrl-C that lands while the child
-    is still being launched can leave it to finish its finite run. The cleanup
-    is POSIX-only (macOS and Linux).
-    """
-    with subprocess.Popen(
-        command,
-        cwd=cwd,
-        env=env,
-        encoding="utf-8",
-        stdin=subprocess.DEVNULL if input_text is None else subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        start_new_session=True,
-    ) as process:
+    """Run a command in its own POSIX session and clean it up on failure."""
+    handler = signal.getsignal(signal.SIGINT)
+    pending = []
+    defer = callable(handler) and threading.current_thread() is threading.main_thread()
+    stdin = subprocess.DEVNULL if input_text is None else subprocess.PIPE
+    with contextlib.ExitStack() as stack:
+        process = None
         try:
+            # A terminal Ctrl-C can arrive after fork but before Popen returns.
+            if defer:
+                signal.signal(signal.SIGINT, lambda *args: pending.append(args))
+            try:
+                process = stack.enter_context(
+                    subprocess.Popen(
+                        command,
+                        cwd=cwd,
+                        env=env,
+                        encoding="utf-8",
+                        stdin=stdin,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        start_new_session=True,
+                    )
+                )
+            finally:
+                if defer:
+                    signal.signal(signal.SIGINT, handler)
+            if callable(handler):
+                for args in pending:
+                    handler(*args)
             stdout, stderr = process.communicate(input_text, timeout=timeout)
         except BaseException:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(process.pid, signal.SIGKILL)
-            process.wait()
+            if process is not None:
+                stop_process_group(process)
             raise
     return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+
+def stop_process_group(process: subprocess.Popen[str]) -> None:
+    """Allow the resource tracker to unlink semaphores before forcing exit."""
+    try:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGTERM)
+        # The tracker ignores SIGTERM and holds stderr open until it cleans up.
+        with contextlib.suppress(Exception):
+            process.communicate(timeout=2)
+    finally:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        except PermissionError:
+            # macOS can still find the group after its last process has exited.
+            if process.poll() is None:
+                raise
+        process.wait()
 
 
 def run_seeded_simulator(
@@ -664,12 +676,7 @@ def run_seeded_simulator(
 
 
 def run_simulator_case(case_name: str) -> tuple[int, str]:
-    """Run ``simulate_cribbage_games.py`` in an isolated seeded temp directory.
-
-    Setup commands from ``GOLDEN_SETUP`` run first, in order and in the same
-    directory, so the case sees the tally shelf and disk cache they leave.
-    Only the case's own output is recorded; a failed setup step fails the case.
-    """
+    """Run the seeded setup and case in one directory, recording only the case."""
     with tempfile.TemporaryDirectory(prefix="legacy_golden_") as temp_dir:
         shelf_path = os.path.join(temp_dir, TALLY_SHELF_NAME)
         with shelve.open(shelf_path, flag="c"):
@@ -833,6 +840,34 @@ class TestSeatFlipAndKnownIssueGoldenOutputs(unittest.TestCase):
     def test_case_f_multi_hand_sim_estimates(self) -> None:
         assert_case_matches_golden(self, "case_f_multi_hand_sim_estimates")
 
+    def test_incomplete_game_win_rates_in_discard_and_play_statistics(self) -> None:
+        # Each key is the next-hand score from the seeded one-hand scenario.
+        cases = {
+            "11[D]-23": "--first-pone-kept-cards TS,6S,4C,AD --select-each-post-initial-play",
+            "15[D]-22": "--first-pone-dealt-cards AC,2D,3H,4S,5C,6D --first-pone-select-each-possible-kept-hand",
+        }
+        tally = SimpleNamespace(
+            first_pone_wins=1,
+            first_dealer_wins=3,
+            first_pone_game_points=2,
+            first_dealer_game_points=6,
+        )
+        flags = (
+            "--process-count 1 --game-count 1 --hide-play-actions "
+            "--estimate-first-pone-incomplete-game-wins-and-game-points"
+        )
+        for score, selection in cases.items():
+            with self.subTest(score=score), tempfile.TemporaryDirectory() as cwd:
+                with shelve.open(str(Path(cwd, TALLY_SHELF_NAME))) as shelf:
+                    shelf[score] = tally
+                result = run_seeded_simulator(
+                    flags.split() + selection.split(), cwd, None, selection
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for player, rate in (("Pone", "25000"), ("Dealer", "75000")):
+                    pattern = rf"First {player} +Game  wins  : +\+0\.{rate}\b"
+                    self.assertRegex(result.stdout, pattern)
+
 
 def regenerate_golden_outputs(case_names: list[str]) -> None:
     """Regenerate the explicitly selected cases after all runs succeed."""
@@ -919,92 +954,118 @@ class TestGoldenHarness(unittest.TestCase):
                 # An inherited empty stdin reads like DEVNULL, so check the argument.
                 self.assertEqual(popen.call_args.kwargs["stdin"], stdin)
 
-    def test_timeout_kills_the_whole_process_group(self) -> None:
-        # The grandchild holds a file lock for as long as it lives, and says
-        # when it has it, so no assertion depends on how fast processes start.
-        # It leaves a mark if it ever gets to exit on its own.
-        grandchild = (
-            "import fcntl, pathlib, time\n"
-            "lock = open('alive.lock', 'w')\n"
-            "fcntl.flock(lock, fcntl.LOCK_EX)\n"
-            "pathlib.Path('ready').touch()\n"
-            "time.sleep(60)\n"
-            "pathlib.Path('exited').touch()\n"
-        )
-        parent = (
-            "import subprocess, sys, time\n"
-            f"subprocess.Popen([sys.executable, '-c', {grandchild!r}])\n"
-            "time.sleep(60)\n"
-        )
+    def fail_after_child_reports_ready(
+        self, code: str, cwd: str, error: BaseException
+    ) -> tuple[subprocess.Popen[str], str]:
         communicate = subprocess.Popen.communicate
+        observations: list[tuple[subprocess.Popen[str], str]] = []
 
-        with tempfile.TemporaryDirectory() as temp_dir:
-
-            def time_out_once_ready(
-                process: subprocess.Popen[str], input_text: str | None, **_: float
-            ) -> tuple[str, str]:
-                deadline = time.monotonic() + 50
-                while not Path(temp_dir, "ready").exists():
-                    self.assertLess(time.monotonic(), deadline, "never became ready")
-                    time.sleep(0.05)
+        def fail_once(process, input_text=None, *, timeout):
+            if observations:
+                return communicate(process, input_text, timeout=timeout)
+            self.assertTrue(select.select([process.stdout], [], [], timeout)[0])
+            observations.append((process, process.stdout.readline().strip()))
+            if isinstance(error, subprocess.TimeoutExpired):
                 return communicate(process, input_text, timeout=0.1)
+            raise error
+
+        with (
+            patch.object(subprocess.Popen, "communicate", fail_once),
+            patch.object(
+                subprocess.Popen,
+                "wait",
+                autospec=True,
+                side_effect=subprocess.Popen.wait,
+            ) as wait,
+            self.assertRaises(type(error)),
+        ):
+            run_in_process_group(
+                [sys.executable, "-c", code],
+                cwd=cwd,
+                env=os.environ.copy(),
+                input_text=None,
+                timeout=50,
+            )
+        child, ready = observations[0]
+        # On Ctrl-C the context manager only calls wait with a timeout.
+        wait.assert_any_call(child)
+        return child, ready
+
+    def test_failure_kills_the_whole_process_group(self) -> None:
+        # Hold the lock until death and force the SIGKILL fallback.
+        grandchild = """import fcntl, pathlib, signal, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+with open('alive.lock', 'w') as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    print('ready', flush=True)
+    time.sleep(60)
+    pathlib.Path('exited').touch()
+"""
+        parent = (
+            "import subprocess, sys, time; "
+            f"subprocess.Popen([sys.executable, '-c', {grandchild!r}]); time.sleep(60)"
+        )
+        for error in (
+            subprocess.TimeoutExpired("child", 0),
+            KeyboardInterrupt(),
+            RuntimeError(),
+        ):
+            with self.subTest(error=error), tempfile.TemporaryDirectory() as cwd:
+                child, ready = self.fail_after_child_reports_ready(parent, cwd, error)
+                self.assertEqual(ready, "ready")
+                with open(Path(cwd, "alive.lock"), encoding="utf-8") as lock:
+                    deadline = time.monotonic() + 10
+                    while True:
+                        try:
+                            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                            break
+                        except BlockingIOError:
+                            if time.monotonic() >= deadline:
+                                os.killpg(child.pid, signal.SIGKILL)
+                                self.fail("grandchild survived")
+                            time.sleep(0.05)
+                self.assertFalse(
+                    Path(cwd, "exited").exists(), "grandchild was not killed"
+                )
+                self.assertLess(child.returncode, 0)
+
+    def test_interrupt_during_launch_reaps_the_child(self) -> None:
+        popen = subprocess.Popen
+        launched: list[subprocess.Popen[str]] = []
+        with contextlib.ExitStack() as cleanup:
+
+            def interrupt_after_spawn(*args, **kwargs):
+                child = cleanup.enter_context(popen(*args, **kwargs))
+                launched.append(child)
+                cleanup.callback(child.kill)
+                signal.raise_signal(signal.SIGINT)
+                return child
 
             with (
-                patch.object(subprocess.Popen, "communicate", time_out_once_ready),
-                self.assertRaises(subprocess.TimeoutExpired),
+                patch.object(subprocess, "Popen", side_effect=interrupt_after_spawn),
+                self.assertRaises(KeyboardInterrupt),
             ):
                 run_in_process_group(
-                    [sys.executable, "-c", parent],
-                    cwd=temp_dir,
+                    [sys.executable, "-c", "import time; time.sleep(60)"],
+                    cwd=str(REPO_ROOT),
                     env=os.environ.copy(),
                     input_text=None,
-                    timeout=120,
+                    timeout=30,
                 )
-            with open(Path(temp_dir, "alive.lock"), encoding="utf-8") as lock:
-                deadline = time.monotonic() + 20
-                while True:
-                    try:
-                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                        break
-                    except BlockingIOError:
-                        self.assertLess(
-                            time.monotonic(), deadline, "grandchild survived"
-                        )
-                        time.sleep(0.05)
-            self.assertFalse(
-                Path(temp_dir, "exited").exists(), "grandchild was not killed"
-            )
+            self.assertIsNotNone(launched[0].returncode)
 
-    def test_any_other_exception_also_kills_the_child(self) -> None:
-        for error in (RuntimeError, KeyboardInterrupt):
-            with self.subTest(error=error.__name__):
-                with (
-                    patch.object(
-                        subprocess.Popen,
-                        "communicate",
-                        autospec=True,
-                        side_effect=error,
-                    ) as communicate,
-                    patch.object(
-                        subprocess.Popen,
-                        "wait",
-                        autospec=True,
-                        side_effect=subprocess.Popen.wait,
-                    ) as wait,
-                    self.assertRaises(error),
-                ):
-                    run_in_process_group(
-                        [sys.executable, "-c", "import time; time.sleep(5)"],
-                        cwd=str(REPO_ROOT),
-                        env=os.environ.copy(),
-                        input_text=None,
-                        timeout=30,
-                    )
-                process = communicate.call_args.args[0]
-                self.assertEqual(process.returncode, -signal.SIGKILL)
-                # After Ctrl-C, ``Popen.__exit__`` does not call ``wait``, so
-                # only the runner's own reaping call reaches it.
-                wait.assert_any_call(process)
+    def test_timeout_unlinks_a_tracked_semaphore(self) -> None:
+        code = (
+            "from multiprocessing import get_context; import time; "
+            "lock = get_context('spawn').Lock(); "
+            "print(lock._semlock.name, flush=True); time.sleep(60)"
+        )
+        _, name = self.fail_after_child_reports_ready(
+            code, str(REPO_ROOT), subprocess.TimeoutExpired("child", 0)
+        )
+        self.assertTrue(name.startswith("/"))
+        with self.assertRaises(FileNotFoundError):
+            vars(synchronize)["sem_unlink"](name)
 
     def test_setup_runs_first_in_the_case_directory(self) -> None:
         done = subprocess.CompletedProcess([], 0, "", "")
