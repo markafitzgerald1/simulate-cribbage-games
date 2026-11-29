@@ -650,7 +650,7 @@ class TestPlayRolloutScores(unittest.TestCase):
             "--game-count",
             "1",
             "--initial-pone-score",
-            "113",
+            "117",
             "--initial-dealer-score",
             "115",
             "--initial-starter",
@@ -670,7 +670,7 @@ class TestPlayRolloutScores(unittest.TestCase):
                     "--coach-play-simulated-hand-count",
                     "10",
                 ],
-                "8H\n8D\n",
+                "8D\n8H\n",
             ),
         ):
             with self.subTest(play_args=play_args):
@@ -679,17 +679,17 @@ class TestPlayRolloutScores(unittest.TestCase):
                 )
                 self.assertEqual(returncode, 0, output)
                 before_pair, pair, after_pair = output.partition(
-                    "!Pair for 2 points for Pone. [115-117]"
+                    "!Pair for 2 points for Pone. [119-117]"
                 )
                 self.assertTrue(pair, output)
                 self.assertRegex(
-                    before_pair, r"!15 for 2 points for Dealer\. \[113-117\]"
+                    before_pair, r"!15 for 2 points for Dealer\. \[117-117\]"
                 )
-                # From 113-115, Dealer pegs six points to reach 121 and
-                # Pone pegs two. The 8D candidate's differential is -4.
+                # Replaying the pair from 119 would put Pone out before
+                # Dealer could peg the winning six points with the 8H.
                 self.assertRegex(
                     after_pair,
-                    r"8♦ first play:\s+-1\.000 ±\s+0\.000 game points;"
+                    r"8♥ first play:\s+-1\.000 ±\s+0\.000 game points;"
                     r"\s+-4\.000 ±\s+0\.000 Δ-peg",
                 )
                 if scripted_input:
@@ -698,38 +698,94 @@ class TestPlayRolloutScores(unittest.TestCase):
                         r"\(Dynamic play coach would have played the same card"
                         r" as user did\.\)",
                     )
-                self.assertRegex(after_pair, r"Dealer plays 8♦ for 31\b")
-                self.assertRegex(after_pair, r"for 6 points for Dealer\. \[115-121\]")
+                self.assertRegex(after_pair, r"Dealer plays 8♥ for 31\b")
+                self.assertRegex(after_pair, r"for 6 points for Dealer\. \[119-121\]")
 
-    def test_dealer_rollouts_use_scores_from_completed_hands(self) -> None:
+    def test_pone_coach_reaches_candidate_after_scoring_prefix(self) -> None:
         returncode, output = run_seeded_simulator(
             [
                 "--game-count",
                 "1",
                 "--initial-pone-score",
-                "75",
+                "113",
                 "--initial-dealer-score",
-                "103",
-                "--unlimited-hands-per-game",
-                "--first-dealer-play-based-on-simulations",
+                "110",
+                "--initial-starter",
+                "QC",
+                "--first-pone-kept-cards",
+                "2C,2D,3H,9D",
+                "--first-dealer-kept-cards",
+                "2H,6C,5H,AH",
+                "--initial-play-actions",
+                "2C,2H,2D,6C",
+                "--first-pone-play-user-entered",
+                "--coach-play-simulated-hand-count",
                 "4",
-            ]
+            ],
+            "3H\n",
         )
         self.assertEqual(returncode, 0, output)
-        _, second_hand_end, third_hand = output.partition(
-            "Game score is [107-119] for first pone and first dealer after 2 hands played."
-        )
-        self.assertTrue(second_hand_end, output)
-        # The third hand restores the original seat order. Pone scores two
-        # for fifteen and Dealer pairs the king for two to win from 119.
+        _, triple, after_triple = output.partition("for 6 points for Pone. [119-112]")
+        self.assertTrue(triple, output)
+        # Pone pegs six for the triple and two for the winning fifteen.
+        # Dealer pegs two for the pair.
         self.assertRegex(
-            third_hand,
-            r"!15 for 2 points for Pone\. \[109-119\]\n"
-            r"Simulating each of the 3 possible dealer plays[^\n]*\n"
-            r"K♦ first play:\s+-1\.000 ±\s+0\.000 game points;"
-            r"\s+\+0\.000 ±\s+0\.000 Δ-peg",
+            after_triple,
+            r"3♥ first play:\s+\+1\.000 ±\s+0\.000 game points;"
+            r"\s+\+6\.000 ±\s+0\.000 Δ-peg",
         )
-        self.assertRegex(third_hand, r"!Pair for 2 points for Dealer\. \[109-121\]")
+        self.assertRegex(
+            after_triple,
+            r"\(Dynamic play coach would have played the same card as user did\.\)",
+        )
+        self.assertRegex(after_triple, r"Pone\s+plays 3♥ for 15\b")
+        self.assertRegex(after_triple, r"!15 for 2 points for Pone\. \[121-112\]")
+
+    def test_dealer_rollouts_use_scores_from_completed_hands(self) -> None:
+        args = [
+            "--game-count",
+            "1",
+            "--initial-pone-score",
+            "75",
+            "--initial-dealer-score",
+            "103",
+            "--unlimited-hands-per-game",
+        ]
+        for play_args, scripted_input in (
+            (["--first-dealer-play-based-on-simulations", "4"], None),
+            (
+                [
+                    "--first-dealer-play-user-entered",
+                    "--coach-play-simulated-hand-count",
+                    "4",
+                ],
+                # Use the same plays as the automated run, including Go prompts.
+                "9S\nAH\nAD\n\n5D\n" "QD\nQS\n\nTD\nKC\n\n" "AH\nKD\n",
+            ),
+        ):
+            with self.subTest(play_args=play_args):
+                returncode, output = run_seeded_simulator(
+                    args + play_args, scripted_input
+                )
+                self.assertEqual(returncode, 0, output)
+                _, second_hand_end, third_hand = output.partition(
+                    "Game score is [107-119] for first pone and first dealer"
+                    " after 2 hands played."
+                )
+                self.assertTrue(second_hand_end, output)
+                # The third hand restores the original seat order. Pone scores
+                # two for fifteen and Dealer pairs the king to win from 119.
+                self.assertRegex(
+                    third_hand,
+                    r"!15 for 2 points for Pone\. \[109-119\]\n"
+                    r"(?:Enter the card to play[^\n]*\n)?"
+                    r"Simulating each of the 3 possible dealer plays[^\n]*\n"
+                    r"K♦ first play:\s+-1\.000 ±\s+0\.000 game points;"
+                    r"\s+\+0\.000 ±\s+0\.000 Δ-peg",
+                )
+                self.assertRegex(
+                    third_hand, r"!Pair for 2 points for Dealer\. \[109-121\]"
+                )
 
 
 def assert_case_matches_golden(test_case: unittest.TestCase, case_name: str) -> None:
