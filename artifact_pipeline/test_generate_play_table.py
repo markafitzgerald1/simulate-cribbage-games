@@ -495,7 +495,7 @@ class TestGeneratePlayTable(unittest.TestCase):
                 _write_lines(str(lines_path), str(means_path), table)
             raw = lines_path.read_bytes()
             self.assertEqual(before, means_path.read_bytes())
-            data = decode_lines(raw, before)
+            data = decode_lines(raw, before, version=1)
             self.assertEqual(data["keys"], ["A_2_3_4"])
             self.assertEqual(len(raw.splitlines()), 1)
             self.assertTrue(f"{len(raw)} minified bytes" in report.call_args.args[0])

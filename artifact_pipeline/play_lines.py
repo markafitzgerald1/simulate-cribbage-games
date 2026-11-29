@@ -2,22 +2,44 @@
 
 from __future__ import annotations
 
+import argparse
 from dataclasses import dataclass, field
+import gzip
 import hashlib
 import json
 import math
-from typing import Any, Mapping
+from pathlib import Path
+from typing import Any, Literal, Mapping
 
-from artifact_pipeline.export_uncertainty import validate_measured_policy
-from artifact_pipeline.pegging import DEALER, ROLES, RunningStatistics
+from artifact_pipeline.export_uncertainty import (
+    build_sidecar,
+    decode_sidecar,
+    read_json,
+    validate_measured_policy,
+)
+from artifact_pipeline.pegging_types import DEALER, ROLES, RunningStatistics
 
-SCHEMA = "expected-play-lines.v1"
+LINES_V1 = "expected_play_points.lines.json"
+LINES_V2 = "expected_play_points.lines-v2.json"
+LinesVersion = Literal[1, 2]
 RANKS = "A23456789TJQK"
+LEAD_COLUMNS = ["lead", "n", "mu", "se"]
+COLUMNS = {
+    1: [LEAD_COLUMNS, LEAD_COLUMNS + ["response", "response_n"]],
+    2: [LEAD_COLUMNS, LEAD_COLUMNS + ["responses"]],
+}
 QUALIFICATIONS = {
     "policy": "Observed frozen policy behavior, not optimal play; see joint_policy_converged.",
     "statistics": "Whole-hand delta conditional on opening lead, not alternative-action values; SE excludes policy-learning uncertainty.",
     "missing": "Absent means unavailable, never zero; n < 2 has null mean and SE.",
 }
+
+
+def lines_version(filename: str, *, default: LinesVersion = 1) -> LinesVersion:
+    """Select the contract by filename, with a caller's default for custom names."""
+    if filename == LINES_V1:
+        return 1
+    return 2 if filename == LINES_V2 else default
 
 
 @dataclass
@@ -64,25 +86,34 @@ class OpeningLines:
             raise ValueError("Incomplete opening lead counts")
         return result
 
-    def rows(self, role: str) -> list[list[Any]]:
+    def rows(self, role: str, version: LinesVersion = 2) -> list[list[Any]]:
         """Publish every observed lead, including thin cells, at fixed precision."""
         rows = []
         for lead, stats in sorted(self.deltas.items()):
-            row = [
+            row: list[Any] = [
                 lead,
                 stats.n,
                 round(stats.mean, 3) + 0.0 if stats.n >= 2 else None,
                 float(f"{stats.standard_error:.2g}") if stats.n >= 2 else None,
             ]
-            if role == DEALER:
+            if role == DEALER and version == 1:
                 counts = self.responses[lead]
                 response = min((-count, rank) for rank, count in counts.items())[1]
                 row.extend([response, counts[response]])
+            elif role == DEALER:
+                row.append(
+                    [
+                        [rank, count]
+                        for rank, count in sorted(self.responses[lead].items())
+                    ]
+                )
             rows.append(row)
         return rows
 
 
-def build_lines(full: Mapping[str, Any], means_bytes: bytes) -> dict[str, Any]:
+def build_lines(
+    full: Mapping[str, Any], means_bytes: bytes, *, version: LinesVersion = 2
+) -> dict[str, Any]:
     """Build the compact companion from the final measured full-table cells."""
     keys = sorted(
         (key for key in full if key != "__metadata__"),
@@ -103,14 +134,11 @@ def build_lines(full: Mapping[str, Any], means_bytes: bytes) -> dict[str, Any]:
         if name in metadata:
             provenance[name] = metadata[name]
     return {
-        "schema": SCHEMA,
+        "schema": f"expected-play-lines.v{version}",
         "means_sha256": hashlib.sha256(means_bytes).hexdigest(),
         "ranks": RANKS,
         "roles": list(ROLES),
-        "columns": [
-            ["lead", "n", "mu", "se"],
-            ["lead", "n", "mu", "se", "response", "response_n"],
-        ],
+        "columns": [columns.copy() for columns in COLUMNS[version]],
         "precision": {"mu_decimals": 3, "se_significant_figures": 2},
         "provenance": provenance,
         "qualifications": QUALIFICATIONS,
@@ -119,7 +147,7 @@ def build_lines(full: Mapping[str, Any], means_bytes: bytes) -> dict[str, Any]:
             [
                 OpeningLines.restore(
                     full[key][role]["opening"], full[key][role]["n"]
-                ).rows(role)
+                ).rows(role, version)
                 for role in ROLES
             ]
             for key in keys
@@ -135,12 +163,36 @@ def _integer(value: Any, lower: int, upper: int) -> bool:
     )
 
 
-def _validate_rows(rows: list[list[Any]], ranks: list[str], role_index: int) -> None:
+def _validate_responses(responses: Any, ranks: list[str], count: int) -> None:
+    if not isinstance(responses, list):
+        raise ValueError("Invalid Dealer responses array")
+    previous_rank = -1
+    total = 0
+    for pair in responses:
+        if not isinstance(pair, list) or len(pair) != 2:
+            raise ValueError("Invalid Dealer response pair")
+        rank, observations = pair
+        if (
+            not _integer(rank, 0, 12)
+            or rank <= previous_rank
+            or RANKS[rank] not in ranks
+            or not _integer(observations, 1, count)
+        ):
+            raise ValueError("Invalid Dealer response rank or count")
+        previous_rank = rank
+        total += observations
+    if total != count:
+        raise ValueError("Dealer response counts must sum to the lead count")
+
+
+def _validate_rows(
+    rows: list[list[Any]], ranks: list[str], role_index: int, version: LinesVersion
+) -> None:
     if not isinstance(rows, list):
         raise ValueError("Invalid lines rows array")
     previous_lead = -1
     for row in rows:
-        if not isinstance(row, list) or len(row) != (4 if role_index == 0 else 6):
+        if not isinstance(row, list) or len(row) != len(COLUMNS[version][role_index]):
             raise ValueError("Invalid lines row width")
         lead, count, mean, error = row[:4]
         if (
@@ -166,6 +218,8 @@ def _validate_rows(rows: list[list[Any]], ranks: list[str], role_index: int) -> 
         if role_index == 0:
             if RANKS[lead] not in ranks:
                 raise ValueError("Lead absent from keyed Pone hand")
+        elif version == 2:
+            _validate_responses(row[4], ranks, count)
         elif (
             not _integer(row[4], 0, 12)
             or RANKS[row[4]] not in ranks
@@ -174,28 +228,29 @@ def _validate_rows(rows: list[list[Any]], ranks: list[str], role_index: int) -> 
             raise ValueError("Invalid modal response")
 
 
-def decode_lines(lines_bytes: bytes, means_bytes: bytes) -> dict[str, Any]:
+def decode_lines(
+    lines_bytes: bytes, means_bytes: bytes, *, version: LinesVersion = 2
+) -> dict[str, Any]:
     """Validate pairing and positional cells; rejection means unavailable."""
     try:
         data = json.loads(lines_bytes)
         if not isinstance(data, dict):
             raise ValueError("Lines document must be an object")
-        return _decode_document(data, means_bytes)
+        return _decode_document(data, means_bytes, version)
     except (AttributeError, KeyError, TypeError, IndexError, OverflowError) as error:
         raise ValueError("Malformed lines document") from error
 
 
-def _decode_document(data: dict[str, Any], means_bytes: bytes) -> dict[str, Any]:
+def _decode_document(
+    data: dict[str, Any], means_bytes: bytes, version: LinesVersion
+) -> dict[str, Any]:
     header = {
-        "schema": SCHEMA,
+        "schema": f"expected-play-lines.v{version}",
         "means_sha256": hashlib.sha256(means_bytes).hexdigest(),
         "ranks": RANKS,
         "roles": list(ROLES),
         "precision": {"mu_decimals": 3, "se_significant_figures": 2},
-        "columns": [
-            ["lead", "n", "mu", "se"],
-            ["lead", "n", "mu", "se", "response", "response_n"],
-        ],
+        "columns": COLUMNS[version],
     }
     if any(data.get(name) != value for name, value in header.items()):
         raise ValueError("Invalid lines contract or mismatched means digest")
@@ -238,9 +293,39 @@ def _decode_document(data: dict[str, Any], means_bytes: bytes) -> dict[str, Any]
         if ranks != sorted(ranks, key=RANKS.index):
             raise ValueError("Non-canonical kept hand")
         for role_index, rows in enumerate(roles):
-            _validate_rows(rows, ranks, role_index)
+            _validate_rows(rows, ranks, role_index, version)
     if keys != sorted(
         keys, key=lambda key: tuple(RANKS.index(rank) for rank in key.split("_"))
     ):
         raise ValueError("Lines keys must follow canonical rank order")
     return data
+
+
+def main() -> None:
+    """Re-export lines from the exact measured pair named by its play sidecar."""
+    parser = argparse.ArgumentParser(description=main.__doc__)
+    for name in ("full", "means", "sidecar", "output"):
+        parser.add_argument(f"--{name}", type=Path, required=True)
+    args = parser.parse_args()
+
+    full_bytes = args.full.read_bytes()
+    means_bytes = args.means.read_bytes()
+    sidecar = decode_sidecar(args.sidecar.read_bytes(), means_bytes)
+    if sidecar != build_sidecar("play", full_bytes, means_bytes):
+        raise ValueError("Play sidecar does not bind the supplied full table and means")
+
+    version = lines_version(args.output.name, default=2)
+    lines = build_lines(read_json(full_bytes), means_bytes, version=version)
+    encoded = (json.dumps(lines, separators=(",", ":"), sort_keys=True) + "\n").encode()
+    decode_lines(encoded, means_bytes, version=version)
+    # Exclusive creation protects all existing files, including input aliases.
+    with args.output.open("xb") as output:
+        output.write(encoded)
+    print(
+        f"Play lines: {len(encoded)} minified bytes; "
+        f"{len(gzip.compress(encoded, 9, mtime=0))} gzip bytes"
+    )
+
+
+if __name__ == "__main__":  # pragma: no cover
+    main()

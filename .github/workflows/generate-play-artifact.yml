@@ -160,13 +160,19 @@ jobs:
 
       - name: Validate opening lines
         run: |
-          python -c 'from pathlib import Path; from artifact_pipeline.play_lines import decode_lines; data = decode_lines(Path("expected_play_points.lines.json").read_bytes(), Path("expected_play_points.client.json").read_bytes()); import sys; sys.exit(0 if data["entries"] else "Lines carry no entries")'
+          python -c 'from pathlib import Path; from artifact_pipeline.play_lines import decode_lines; data = decode_lines(Path("expected_play_points.lines.json").read_bytes(), Path("expected_play_points.client.json").read_bytes(), version=1); import sys; sys.exit(0 if data["entries"] else "Lines carry no entries")'
+          python -S -m artifact_pipeline.play_lines \
+            --full expected_play_points.json --means expected_play_points.client.json \
+            --sidecar expected_play_points.uncertainty.json \
+            --output expected_play_points.lines-v2.json
 
       - name: Upload opening lines
         uses: actions/upload-artifact@v7
         with:
           name: expected-play-points-lines
-          path: expected_play_points.lines.json
+          path: |
+            expected_play_points.lines.json
+            expected_play_points.lines-v2.json
 
       # Not gated on the event, like the export: the bounded pull-request run
       # writes the same gate metadata in report mode, so every pull request
@@ -251,6 +257,7 @@ jobs:
               `docs/uncertainty-sidecars.md`).
             - `expected_play_points.lines.json`: observed first-exchange lines
               paired with the client means (see `docs/pegging-lines.md`).
+            - `expected_play_points.lines-v2.json`: those lines with all Dealer replies.
 
             Triggered by: ${{ github.event_name }} on commit ${{ github.sha }}.
           files: |
@@ -258,6 +265,8 @@ jobs:
             expected_play_points.client.json
             expected_play_points.uncertainty.json
             expected_play_points.lines.json
+            expected_play_points.lines-v2.json
+          fail_on_unmatched_files: true
           make_latest: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

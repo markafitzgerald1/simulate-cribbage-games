@@ -656,10 +656,16 @@ default.
 The expected-play pipeline is separate from the expected-crib pipeline.
 Its [opening-lines companion](docs/pegging-lines.md) observes the first two
 actual selections in the final frozen-policy measurement simulations. Dealer
-delta means condition on the opponent lead, including every response; modal
-response frequency uses that lead's count. Retain thin cells with counts and
+delta means condition on the opponent lead, including every response. The
+response counts must sum to that lead's count. Retain thin cells with counts and
 null mean/SE, and hash exact client means bytes. Published rounded SEs are not
-checkpoint moments. Keep the companion in the same release publication call.
+checkpoint moments. Keep the companion in the same release publication call
+for new measurements. The lines-only re-export verifies that the existing
+sidecar binds both full and client bytes before appending the v2 companion.
+The legacy and versioned filenames are format contracts. Check both generator
+entry points, the fixed-play bundle verifier, and the trainer updater whenever
+the lines schema changes. A generated replacement must stage both companions
+against its new means bytes.
 
 `generate_play_table.py` uses the analytical `E(h +/- c)` solution as its
 initial discard policy, trains a rank-only hidden-information pegging policy by
@@ -852,6 +858,16 @@ first-attempt guard. Its weekly schedule is retired, because a scheduled run
 would replace the CFR table. A step's own time limit fails the step and leaves
 later `failure()` steps to run, so a long step gets a limit under the job's and
 its partial work is uploaded last.
+
+`reexport-play-lines.yml` rebuilds the v2 companion from the pinned v1
+release using only the Python standard library. It rebuilds the play
+uncertainty sidecar in memory to verify the full table and means. Both jobs
+check `examples/reexport-play-lines.sha256`, and the export job prints the
+verified digest in its log and summary before approval. The writer verifies
+the four pinned inputs and appends a versioned v2 lines asset. A re-run uses
+the exact staged artifact ID and rechecks release protection and digests.
+GitHub can leave an empty `starter` upload after a 502. Recover only the
+empty v2 starter by ID, after confirming its state and the four input digests.
 
 ## Lint Configuration Expectations
 

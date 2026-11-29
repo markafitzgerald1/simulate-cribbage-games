@@ -3,9 +3,13 @@
 from copy import deepcopy
 import hashlib
 import json
+import os
 from pathlib import Path
+import subprocess
 import unittest
 from unittest.mock import patch
+
+import yaml  # type: ignore[import-untyped]
 
 from artifact_pipeline.export_uncertainty import build_sidecar
 from artifact_pipeline.generate_play_table import (
@@ -24,6 +28,10 @@ from artifact_pipeline.test_six_layer_policy import temporary_directory
 from scripts.run_fixed_play_smoke import main as smoke_main, run_smoke
 from scripts.verify_fixed_play_bundle import main as verify_main, verify_bundle
 
+PLAY = "expected_play_points"
+V1_LINES = f"{PLAY}.lines.json"
+V2_LINES = f"{PLAY}.lines-v2.json"
+
 
 class TestFixedPlayRelease(unittest.TestCase):
     def setUp(self):
@@ -31,8 +39,10 @@ class TestFixedPlayRelease(unittest.TestCase):
         self.manifest = make_bundle(self.root)
         self.pin = hashlib.sha256(self.manifest.read_bytes()).hexdigest()
         self.paths = {
-            name: self.root / f"{name}.json"
-            for name in ("full", "means", "sidecar", "lines")
+            "full": self.root / f"{PLAY}.json",
+            "means": self.root / f"{PLAY}.client.json",
+            "sidecar": self.root / f"{PLAY}.uncertainty.json",
+            "lines": self.root / V1_LINES,
         }
         self.table = measure_fixed_table(
             self.manifest, 2, 42, [(0, 0, 1, 8)], GateSettings("off")
@@ -70,6 +80,61 @@ class TestFixedPlayRelease(unittest.TestCase):
         self.paths["lines"].write_text(json.dumps(lines))
         with self.assertRaisesRegex(ValueError, "Opening lines differ"):
             verify_bundle(self.paths, self.pin)
+
+    def test_verifier_binds_schema_to_filename(self):
+        legacy = self.paths["lines"]
+        current = self.root / V2_LINES
+        fixture = json.loads(legacy.read_bytes())
+        fixture["schema"] = "expected-play-lines.v1"
+        fixture["columns"][1] = ["lead", "n", "mu", "se", "response", "response_n"]
+        fixture["entries"][0][1] = [[3, 2, 1.5, 6.5, 8, 2]]
+        legacy.write_text(json.dumps(fixture))
+        verify_bundle(self.paths, self.pin)
+
+        _write_lines(str(current), str(self.paths["means"]), self.table)
+        self.assertEqual(
+            json.loads(current.read_bytes())["schema"], "expected-play-lines.v2"
+        )
+        verify_bundle(self.paths | {"lines": current}, self.pin)
+        with self.assertRaisesRegex(ValueError, "Invalid lines contract"):
+            legacy.write_bytes(current.read_bytes())
+            verify_bundle(self.paths, self.pin)
+        with self.assertRaisesRegex(ValueError, "Invalid lines contract"):
+            current.write_text(json.dumps(fixture))
+            verify_bundle(self.paths | {"lines": current}, self.pin)
+
+    def test_generation_stages_both_lines_for_the_same_means(self):
+        repo = Path(__file__).resolve().parent
+        workflow = repo / ".github/workflows/generate-play-artifact.yml"
+        jobs = yaml.safe_load(workflow.read_text())["jobs"]
+        generate, release = (
+            {step["name"]: step for step in jobs[job]["steps"]}
+            for job in ("generate-table", "release-artifact")
+        )
+        self.assertNotIn("if", generate["Validate opening lines"])
+        subprocess.run(
+            ["bash", "-e", "-c", generate["Validate opening lines"]["run"]],
+            cwd=self.root,
+            env=os.environ | {"PYTHONPATH": str(repo)},
+            check=True,
+            timeout=30,
+        )
+        digest = hashlib.sha256(self.paths["means"].read_bytes()).hexdigest()
+        for version, filename in enumerate((V1_LINES, V2_LINES), start=1):
+            lines = json.loads((self.root / filename).read_bytes())
+            self.assertEqual(lines["schema"], f"expected-play-lines.v{version}")
+            self.assertEqual(lines["means_sha256"], digest)
+        upload = generate["Upload opening lines"]["with"]
+        self.assertEqual(set(upload["path"].split()), {V1_LINES, V2_LINES})
+        self.assertEqual(
+            release["Download opening lines"]["with"]["name"], upload["name"]
+        )
+        publish = release["Publish rolling release"]["with"]
+        self.assertEqual(
+            {name for name in publish["files"].split() if ".lines" in name},
+            {V1_LINES, V2_LINES},
+        )
+        self.assertIs(publish["fail_on_unmatched_files"], True)
 
     def test_release_completeness_counts_gate_and_provenance(self):
         with self.assertRaisesRegex(ValueError, "every canonical"):
