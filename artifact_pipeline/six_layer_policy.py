@@ -63,7 +63,12 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 def read_manifest(path: Path) -> dict[str, Any]:
     """Read an unambiguous JSON input manifest, never measured statistics."""
-    document = json.loads(path.read_bytes(), object_pairs_hook=_unique_object)
+    return parse_manifest(path.read_bytes())
+
+
+def parse_manifest(contents: bytes) -> dict[str, Any]:
+    """Validate the manifest structure from a snapshot of its bytes."""
+    document = json.loads(contents, object_pairs_hook=_unique_object)
     if not isinstance(document, dict) or document.get("schema") != SCHEMA:
         raise ValueError("Unsupported six-layer policy schema")
     for name in (
@@ -265,11 +270,21 @@ class PolicyIndex:
 class SixLayerPolicy:
     """Sample saved integer CDFs; decisions without stored rows use the heuristic."""
 
-    def __init__(self, manifest_path: str | Path, cache_limit: int = 64):
+    def __init__(
+        self,
+        manifest_path: str | Path,
+        cache_limit: int = 64,
+        *,
+        manifest_bytes: bytes | None = None,
+    ):
         if not _integer(cache_limit) or cache_limit < 1:
             raise ValueError("Menu cache limit must be a positive integer")
         path = Path(manifest_path)
-        manifest = read_manifest(path)
+        manifest = (
+            read_manifest(path)
+            if manifest_bytes is None
+            else parse_manifest(manifest_bytes)
+        )
         if (
             not _integer(manifest.get("probability_denominator"))
             or manifest.get("probability_denominator") != DENOMINATOR

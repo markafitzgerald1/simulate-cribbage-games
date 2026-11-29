@@ -100,11 +100,14 @@ python -m artifact_pipeline.strength_ladder \
   --output strength-ladder-50000.json
 ```
 
-`<bundle>` is the `fixed-play-policy-inputs` artifact of
-`bundle-cfr-inputs.yml` run 45528665715. That run bundled the outputs of
-`generate-cfr-inputs.yml` run 45322543914, and these are the inputs
-`examples/fixed-play-inputs.json` pins. `--policy-manifest-sha256` makes the
-command refuse any other manifest. The report records these digests:
+`<bundle>` is the `fixed-play-policy-inputs` artifact from run 45528665715.
+GitHub Actions expires it on February 23, 2027. Download and retain the
+bundle before that date to replay the run later.
+[Bundle run](https://github.com/markafitzgerald1/simulate-cribbage-games/actions/runs/45528665715)
+
+The bundle was assembled from `generate-cfr-inputs.yml` run 45322543914.
+`examples/fixed-play-inputs.json` pins that bundle. `--policy-manifest-sha256`
+makes the command refuse any other manifest. The report records these digests:
 
 | Input | SHA-256 |
 | --- | --- |

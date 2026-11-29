@@ -15,8 +15,9 @@ import unittest
 from unittest.mock import patch
 
 from artifact_pipeline.generate_play_table import DiscardPolicy
+from artifact_pipeline.ladder_game import RandomPeggingPolicy
 from artifact_pipeline.ladder_match import run_ladder
-from artifact_pipeline.pegging import DEALER, PONE
+from artifact_pipeline.pegging import DEALER, PONE, LegacyHeuristicPolicy
 from artifact_pipeline.six_layer_policy import SixLayerPolicy
 from artifact_pipeline.strength_ladder import (
     SCHEMA,
@@ -264,6 +265,8 @@ class TestMain(unittest.TestCase):
             rules = {id(player.discard_rule) for player in players}
             self.assertEqual(len(rules), 1)
             self.assertIsInstance(players[0].discard_rule, RankDiscardRule)
+            self.assertIsInstance(players[0].pegging_policy, RandomPeggingPolicy)
+            self.assertIsInstance(players[1].pegging_policy, LegacyHeuristicPolicy)
             self.assertIsInstance(players[2].pegging_policy, SixLayerPolicy)
 
     def test_bundle_discards_without_the_cfr_rung_skip_the_policy(self):
@@ -286,32 +289,112 @@ class TestMain(unittest.TestCase):
             base = ["--policy-manifest", str(manifest), "--pairs", "1"]
             with self.assertRaisesRegex(ValueError, "SHA-256"):
                 main([*base, "--policy-manifest-sha256", "0" * 64])
-            replaced = json.loads(manifest.read_bytes())
-            replaced["discard_population"]["description"] = "replaced while loading"
-            with patch.object(
-                SixLayerPolicy, "manifest", replaced
-            ), self.assertRaisesRegex(ValueError, "changed while"):
-                main(base)
             (Path(directory) / "discards.json").write_text("{}", encoding="utf-8")
             with self.assertRaises(ValueError):
                 main([*base, "--rungs", "random,heuristic"])
+
+    def test_pin_binds_the_bytes_the_policy_validates(self):
+        read_bytes = Path.read_bytes
+        with tempfile.TemporaryDirectory() as directory:
+            manifest = make_bundle(Path(directory)).resolve()
+            valid = manifest.read_bytes()
+            document = json.loads(valid)
+            document["probability_denominator"] = float(
+                document["probability_denominator"]
+            )
+            invalid = json.dumps(document).encode()
+            snapshots = iter((invalid, valid))
+
+            def read_snapshot(path):
+                return next(snapshots) if path == manifest else read_bytes(path)
+
+            with (
+                patch.object(Path, "read_bytes", read_snapshot),
+                self.assertRaisesRegex(ValueError, "probability denominator"),
+            ):
+                main(
+                    [
+                        "--policy-manifest",
+                        str(manifest),
+                        "--pairs",
+                        "1",
+                        "--policy-manifest-sha256",
+                        hashlib.sha256(invalid).hexdigest(),
+                    ]
+                )
+            self.assertIs(next(snapshots, None), valid)
+
+    def test_output_must_not_alias_a_referenced_component(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = bundle_in(root / "bundle")
+            elsewhere = root / "components"
+            elsewhere.mkdir()
+            (manifest.parent / "discards.json").rename(elsewhere / "discards.json")
+            (manifest.parent / "linked").symlink_to(elsewhere, target_is_directory=True)
+            document = json.loads(manifest.read_bytes())
+            document["discard_population"]["file"] = "linked/discards.json"
+            manifest.write_text(json.dumps(document), encoding="utf-8")
+            output = root / "report.json"
+            os.link(elsewhere / "discards.json", output)
+            argv = ["--policy-manifest", str(manifest), "--rungs", "random,heuristic"]
+            args = parse_args([*argv, "--output", str(output)])
+            with ExitStack() as stack, self.assertRaisesRegex(ValueError, "bundle"):
+                build_players(args, stack)
+
+    def test_report_replaces_a_late_link_without_writing_through_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "report.json"
+            sentinel = root / "sentinel.txt"
+            sentinel.write_text("preserve me", encoding="utf-8")
+
+            def finish_match(*args, **kwargs):
+                output.symlink_to(sentinel)
+                return run_ladder(*args, **kwargs)
+
+            with (
+                patch(
+                    "artifact_pipeline.strength_ladder.run_ladder",
+                    side_effect=finish_match,
+                ),
+                patch.object(
+                    Path,
+                    "write_text",
+                    side_effect=AssertionError("direct report write"),
+                ),
+            ):
+                code, _ = run_cli(
+                    [*RANDOM_ARGS, "--pairs", "1", "--output", str(output)]
+                )
+            self.assertEqual(code, 0)
+            self.assertFalse(output.is_symlink())
+            self.assertEqual(sentinel.read_text(encoding="utf-8"), "preserve me")
+            self.assertEqual(
+                json.loads(output.read_text(encoding="utf-8"))["schema"], SCHEMA
+            )
 
     def test_random_discards_need_no_bundle(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "ladder.json"
             code, printed = run_cli(
-                [*RANDOM_ARGS, "--pairs", "4", "--output", str(output)]
+                [*RANDOM_ARGS, "--pairs", "4", "--seed", "17", "--output", str(output)]
             )
             report = json.loads(output.read_text(encoding="utf-8"))
         self.assertEqual(code, 0)
+        self.assertEqual(report["seed"], 17)
         self.assertEqual(report["provenance"], {"discards": "random"})
         self.assertEqual(len(report["matches"]), 2)
         with patch(
             "artifact_pipeline.strength_ladder.run_ladder", wraps=run_ladder
         ) as spy:
             self.assertEqual(
-                run_cli([*RANDOM_ARGS, "--pairs", "4", "--workers", "2"]), (0, printed)
+                run_cli(
+                    [*RANDOM_ARGS, "--pairs", "4", "--seed", "17", "--workers", "2"]
+                ),
+                (0, printed),
             )
+        self.assertEqual(spy.call_args.args[2], 17)
         self.assertEqual(spy.call_args.kwargs["workers"], 2)
 
 
