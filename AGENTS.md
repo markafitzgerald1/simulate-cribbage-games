@@ -855,8 +855,8 @@ its partial work is uploaded last.
 
 The pegging-policy shard release uses the same approval pattern. GitHub allows
 1,000 assets per release, so ship the pinned export ZIP as one asset, preserving
-the index and role directories for vendoring. Verify the staged asset before
-moving the live ZIP and keep the old bytes until the replacement is in place.
+the index and role directories for vendoring. Keep the release assets
+append-only and update the current link only after verifying the new asset.
 See [the shard contract](docs/policy-shards.md).
 
 ## Lint Configuration Expectations

@@ -28,16 +28,16 @@ def verify(archive_path: Path, index_digest: str) -> int:
             if name in expected:
                 raise ValueError(f"Duplicate index entry: {name}")
             expected.add(name)
-
         if sorted(archive.namelist()) != sorted(expected):
             raise ValueError("ZIP members do not match the shard index")
         for shard in index["shards"]:
-            data = archive.read(shard["file"])
-            if hashlib.sha256(data).hexdigest() != shard["sha256"]:
+            if (
+                hashlib.sha256(archive.read(shard["file"])).hexdigest()
+                != shard["sha256"]
+            ):
                 raise ValueError(f"Shard SHA-256 mismatch: {shard['file']}")
         return len(index["shards"])
 
 
 if __name__ == "__main__":
-    count = verify(Path(sys.argv[1]), sys.argv[2])
-    print(f"Verified shards.json and {count:,} shards")
+    print(f"Verified shards.json and {verify(Path(sys.argv[1]), sys.argv[2]):,} shards")

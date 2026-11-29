@@ -1,5 +1,4 @@
 name: Publish pegging policy shards
-
 on:
   workflow_dispatch:
     inputs:
@@ -7,23 +6,18 @@ on:
         description: Enter publish to confirm the approved publication
         required: true
         type: string
-
 permissions:
   contents: read
   actions: read
-
 concurrency:
   group: pegging-policy-shards-release-${{ github.ref_name }}
   cancel-in-progress: false
-
 defaults:
   run:
     shell: bash
-
 env:
   PINS: examples/policy-shards-release.json
   ARCHIVE: pegging-policy-shards.zip
-
 jobs:
   verify:
     if: >-
@@ -63,19 +57,6 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" > "$ARCHIVE"
           printf '%s  %s\n' "$digest" "$ARCHIVE" | sha256sum --check --strict
           python -m scripts.verify_policy_shards_release "$ARCHIVE" "$(jq -er .index_sha256 "$PINS")"
-      - name: Download the release this would replace
-        id: previous
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/publish_policy_shards.sh backup
-      - name: Preserve the release this would replace
-        if: steps.previous.outputs.exists == 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: pegging-policy-shards-previous
-          if-no-files-found: error
-          retention-days: 90
-          path: previous/
       - name: Pass the verified ZIP to publication
         uses: actions/upload-artifact@v7
         with:
@@ -83,7 +64,6 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           path: ${{ env.ARCHIVE }}
-
   publish:
     needs: verify
     if: >-
@@ -101,26 +81,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: verified-policy-shards
-      - name: Match the ZIP to the committed digest
-        run: |
-          digest="$(jq -er .artifact_sha256 "$PINS")"
-          printf '%s  %s\n' "$digest" "$ARCHIVE" > release.sha256
-          sha256sum --check --strict release.sha256
-          run_id="$(jq -er .run_id "$PINS")"
-          index_digest="$(jq -er .index_sha256 "$PINS")"
-          {
-            printf '%s\n\n' 'Contains shards.json and the per-hand gzip shards. Extract for vendoring.'
-            printf 'Source export run: [%s](https://github.com/%s/actions/runs/%s)\n\n' \
-              "$run_id" "$GITHUB_REPOSITORY" "$run_id"
-            printf -- "- Artifact ZIP SHA-256: \`%s\`\n- shards.json SHA-256: \`%s\`\n" "$digest" "$index_digest"
-          } > release-notes.md
       - name: Publish the rolling release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/publish_policy_shards.sh publish
-      - name: Verify the attached release asset
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/releases/tags/pegging-policy-shards" |
-            bash scripts/check_crib_release_assets.sh release.sha256
+        run: bash scripts/publish_policy_shards.sh

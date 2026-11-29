@@ -30,17 +30,21 @@ The manual `publish-policy-shards.yml` workflow uses the export run and
 digests in [the release pins](../examples/policy-shards-release.json).
 Dispatch it on main with approval `publish`, then approve the
 `play-release` environment. The rolling `pegging-policy-shards` release
-attaches the original export ZIP as `pegging-policy-shards.zip`. Extract it
-to obtain `shards.json` and the original per-hand gzip files for vendoring.
-The ZIP keeps the release within GitHub's 1,000-asset limit.
+attaches the original export as `pegging-policy-shards-<zip-sha256>.zip`.
+An occupied name from a failed upload can add a numeric suffix before
+`.zip`. Each version uses one asset toward GitHub's 1,000-asset limit.
 
-The workflow checks the current asset inventory before writing and saves the
-previous ZIP and notes as a workflow artifact. First publication stays a draft
-until the uploaded ZIP passes its digest check. For replacements, the old ZIP
-keeps its public name during upload and digest verification. The final rename
-uses two API calls, so the canonical download URL can briefly be unavailable.
-If publication is interrupted, a fresh approved dispatch with the same pins
-can pick up the staged ZIP and complete the replacement.
+For trainer vendoring, read the first line of the release notes, labeled
+`Current ZIP`, from the release-by-tag API. Download that link and check
+the ZIP against the full SHA-256 (64 hex digits) in its filename. Extract
+`shards.json` and the original per-hand gzip files. Pin the URL and full
+digest for reproducible vendoring.
+
+The first release stays in draft until GitHub reports the matching ZIP
+digest. Later publications append the ZIP, verify it, then switch the notes
+in one update. Earlier download links keep working. A fresh approved
+dispatch can reuse a verified upload or use a fresh name for a failed
+upload, including when its pins have changed.
 
 ## Files
 
