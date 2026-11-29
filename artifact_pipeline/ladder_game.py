@@ -23,8 +23,6 @@ from dataclasses import dataclass
 import random
 from typing import Mapping, Protocol, Sequence
 
-from artifact_pipeline.adapter import Card, score_hand_and_starter
-from artifact_pipeline.generate_play_table import PHYSICAL_DECK
 from artifact_pipeline.pegging import (
     DEALER,
     PONE,
@@ -38,6 +36,7 @@ from artifact_pipeline.pegging import (
     _stable_seed,
     rank_count,
 )
+from artifact_pipeline.physical_cards import PHYSICAL_DECK
 
 TARGET_SCORE = 121
 HEELS_POINTS = 2
@@ -91,22 +90,29 @@ class RandomPeggingPolicy:  # pylint: disable=too-few-public-methods
         return rng.choice(playable)
 
 
-def checked_split(role: str, dealt: Sequence[PhysicalCard], split: Split) -> Split:
+def checked_split(
+    role: str, dealt: Sequence[PhysicalCard], split: Sequence[Sequence[PhysicalCard]]
+) -> Split:
     """Reject a discard that is not four kept and two discarded dealt cards."""
-    kept, discarded = tuple(split[0]), tuple(split[1])
-    if (
-        len(kept) != 4
-        or len(discarded) != 2
-        or sorted((*kept, *discarded)) != sorted(dealt)
-    ):
-        raise ValueError(f"Invalid {role} discard {split} from {tuple(dealt)}")
-    return kept, discarded
+    if len(split) == 2:
+        kept, discarded = map(tuple, split)
+        if (
+            len(kept) == 4
+            and len(discarded) == 2
+            and sorted((*kept, *discarded)) == sorted(dealt)
+        ):
+            return kept, discarded
+    raise ValueError(f"Invalid {role} discard {split} from {tuple(dealt)}")
 
 
 def score_cards(
     cards: Sequence[PhysicalCard], starter: PhysicalCard, is_crib: bool
 ) -> int:
     """Score four physical cards with the starter, as a hand or as the crib."""
+    # Delay opening the legacy simulator's cache until scoring needs the adapter.
+    # pylint: disable-next=import-outside-toplevel
+    from artifact_pipeline.adapter import Card, score_hand_and_starter
+
     return int(
         score_hand_and_starter(
             [Card(rank, suit) for rank, suit in cards],

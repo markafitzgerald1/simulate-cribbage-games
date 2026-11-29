@@ -8,8 +8,6 @@ import math
 import random
 from typing import Callable, Mapping, Protocol, Sequence
 
-from artifact_pipeline.adapter import legacy_select_play_rank
-
 PONE = "Pone"
 DEALER = "Dealer"
 ROLES = (PONE, DEALER)
@@ -158,6 +156,10 @@ class LegacyHeuristicPolicy:
         legal_ranks = view.legal_ranks
         if not legal_ranks:
             return GO_ACTION
+        # Importing the legacy simulator opens a cache in the working directory.
+        # pylint: disable-next=import-outside-toplevel
+        from artifact_pipeline.adapter import legacy_select_play_rank
+
         return legacy_select_play_rank(legal_ranks, view.count, view.sequence)
 
 

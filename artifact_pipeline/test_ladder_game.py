@@ -4,11 +4,15 @@ from __future__ import annotations
 
 from collections import Counter
 import hashlib
+import os
+from pathlib import Path
 import random
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
-from artifact_pipeline.generate_play_table import PHYSICAL_DECK
 from artifact_pipeline.ladder_game import (
     HEELS_POINTS,
     JACK_RANK,
@@ -30,6 +34,7 @@ from artifact_pipeline.pegging import (
     PolicyView,
     simulate_pegging,
 )
+from artifact_pipeline.physical_cards import PHYSICAL_DECK
 
 ZERO = {PONE: 0, DEALER: 0}
 
@@ -305,6 +310,7 @@ class TestRandomRules(unittest.TestCase):
             (dealt[:3], dealt[3:]),
             (dealt[:4], (dealt[4], PHYSICAL_DECK[40])),
             (dealt[:4], (dealt[4], dealt[4])),
+            (*good, (dealt[0],)),
         ):
             with self.assertRaisesRegex(ValueError, "Invalid Pone discard"):
                 checked_split(PONE, dealt, bad)
@@ -323,6 +329,44 @@ class TestPlayGame(unittest.TestCase):
     def play_fixed(self, deals, target):
         with patch("artifact_pipeline.ladder_game.deal_hand", side_effect=deals):
             return play_game(fixed_player("a"), fixed_player("b"), 1, target)
+
+    def test_import_does_not_create_a_legacy_cache(self):
+        with TemporaryDirectory() as folder:
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    "from artifact_pipeline.ladder_game import play_game",
+                ],
+                cwd=folder,
+                env={
+                    **os.environ,
+                    "PYTHONPATH": str(Path(__file__).resolve().parents[1]),
+                },
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=10,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(list(Path(folder).iterdir()), [])
+
+    def test_rejects_a_bad_discard_from_either_seat(self):
+        for index, role in enumerate(ROLES):
+            players = [fixed_player("a"), fixed_player("b")]
+            rule = Mock(spec=FirstFour)
+            dealt = (SIX_LOW, SIX_HIGH)[index]
+            rule.select_discard.return_value = (dealt[:3], dealt[3:])
+            players[index] = LadderPlayer("invalid", rule, NoPegging())
+            with (
+                self.subTest(role=role),
+                patch(
+                    "artifact_pipeline.ladder_game.deal_hand",
+                    return_value=(SIX_LOW, SIX_HIGH, (JACK_RANK, 3)),
+                ),
+                self.assertRaisesRegex(ValueError, f"Invalid {role} discard"),
+            ):
+                play_game(*players, 1, 1)
 
     def test_heels_is_scored_before_pegging(self):
         with patch(
@@ -345,13 +389,12 @@ class TestPlayGame(unittest.TestCase):
     def test_counting_order_pone_hand_dealer_hand_then_crib(self):
         starter = (4, 3)
         pone_kept, dealer_kept = SIX_LOW[:4], SIX_HIGH[:4]
-        crib = SIX_LOW[4:] + SIX_HIGH[4:]
         _, pegged = peg(
             [c[0] for c in pone_kept], [c[0] for c in dealer_kept], ZERO, target=1000
         )
         pone_hand = score_cards(pone_kept, starter, False)
         dealer_hand = score_cards(dealer_kept, starter, False)
-        crib_points = score_cards(crib, starter, True)
+        crib_points = score_cards(SIX_LOW[4:] + SIX_HIGH[4:], starter, True)
         pone_total = pegged[PONE] + pone_hand
         dealer_after_hand = pegged[DEALER] + dealer_hand
         # These cards make each count decide a different target.
@@ -366,7 +409,14 @@ class TestPlayGame(unittest.TestCase):
         pone_wins = one_hand(pone_total)
         self.assertTrue(pone_wins.first_pone_won)
         self.assertEqual(pone_wins.first_dealer_score, pegged[DEALER])
-        dealer_hand_wins = one_hand(dealer_after_hand)
+        with patch(
+            "artifact_pipeline.ladder_game.score_cards", wraps=score_cards
+        ) as score:
+            dealer_hand_wins = one_hand(dealer_after_hand)
+        self.assertEqual(
+            score.call_args_list,
+            [call(pone_kept, starter, False), call(dealer_kept, starter, False)],
+        )
         self.assertEqual(dealer_hand_wins.first_pone_score, pone_total)
         self.assertEqual(dealer_hand_wins.first_dealer_score, dealer_after_hand)
         crib_wins = one_hand(dealer_after_hand + crib_points)
@@ -398,6 +448,14 @@ class TestPlayGame(unittest.TestCase):
         # Heels is worth exactly 2: one short of a target of 3, play goes on.
         outcome = self.play_fixed([(SIX_LOW, SIX_HIGH, (JACK_RANK, 3))], 3)
         self.assertGreater(outcome.first_pone_pegging + outcome.first_dealer_pegging, 0)
+        # A, 2, 2: Pone wins with a pair worth 2 while the score is capped at 1.
+        matching_two = ((1, 1), *SIX_HIGH[1:])
+        with patch(
+            "artifact_pipeline.ladder_game.score_cards", wraps=score_cards
+        ) as score:
+            outcome = self.play_fixed([(SIX_LOW, matching_two, (4, 3))], 1)
+        score.assert_not_called()
+        self.assertEqual((outcome.first_pone_score, outcome.first_pone_pegging), (1, 2))
 
     def test_the_deal_alternates_each_hand(self):
         strong = ((4, 0), (4, 1), (4, 2), (10, 3), (12, 0), (12, 1))
@@ -437,6 +495,7 @@ class TestPlayGame(unittest.TestCase):
         mirrored = [
             LadderPlayer(p.name, p.discard_rule, p.pegging_policy) for p in players
         ]
+        original_deals = (first.calls[0][1], second.calls[0][1])
         forward_calls = first.calls + second.calls
         first.calls, second.calls = [], []
         backward = play_game(mirrored[1], mirrored[0], 5)
@@ -447,7 +506,10 @@ class TestPlayGame(unittest.TestCase):
         self.assertGreater(forward.hands_played, 3)
         hands = [dealt for _role, dealt, _split in forward_calls]
         self.assertEqual(len(set(hands)), len(hands))
+        first.calls, second.calls = [], []
         self.assertNotEqual(play_game(players[0], players[1], 6), forward)
+        for player, dealt in zip((first, second), original_deals):
+            self.assertNotEqual(set(player.calls[0][1]), set(dealt))
 
     def test_each_player_gets_its_own_role_and_that_seat_streams(self):
         first, second = Recorder(), Recorder()
@@ -458,11 +520,12 @@ class TestPlayGame(unittest.TestCase):
         for index, (mine, theirs) in enumerate(hands):
             self.assertEqual(mine[0], (PONE, DEALER)[index % 2])
             self.assertEqual(theirs[0], (DEALER, PONE)[index % 2])
-            self.assertNotEqual(mine[1], theirs[1])
             self.assertTrue(mine[2] and theirs[2])
             self.assertEqual({role for role, _ in mine[2]}, {mine[0]})
             self.assertEqual({role for role, _ in theirs[2]}, {theirs[0]})
-            self.assertNotEqual(mine[2][0][1], theirs[2][0][1])
+            self.assertEqual(
+                len({mine[1], theirs[1], mine[2][0][1], theirs[2][0][1]}), 4
+            )
         # Each hand draws fresh streams, and so does another game seed.
         for player in (first, second):
             discard_draws = [hand[1] for hand in player.by_hand()]
@@ -491,6 +554,16 @@ class TestPlayGame(unittest.TestCase):
             self.assertEqual(len(pone), 6)
             self.assertEqual(len(dealer), 6)
             self.assertEqual(len({*pone, *dealer, starter}), 13)
+
+        rng = Mock(spec=random.Random)
+        draw = (*PHYSICAL_DECK[6:13], *PHYSICAL_DECK[:6])
+        rng.sample.return_value = list(draw)
+        pone, dealer, starter = deal_hand(rng)
+        rng.sample.assert_called_once()
+        (population, size), _ = rng.sample.call_args
+        self.assertEqual(size, 13)
+        self.assertCountEqual(population, [(r, s) for r in range(13) for s in range(4)])
+        self.assertEqual((*pone, *dealer, starter), draw)
 
     def test_each_seat_draws_its_own_pegging_stream(self):
         streams = _pegging_streams(3, 0)
