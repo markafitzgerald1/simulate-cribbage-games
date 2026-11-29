@@ -34,6 +34,7 @@ import multiprocessing
 from pathlib import Path
 import platform
 import random
+from tempfile import NamedTemporaryFile
 from typing import Any, Mapping, Sequence
 
 from artifact_pipeline.fixed_play_inputs import load_fixed_discards
@@ -49,7 +50,7 @@ from artifact_pipeline.ladder_game import (
 )
 from artifact_pipeline.ladder_match import MatchAccumulator, run_ladder
 from artifact_pipeline.pegging import LegacyHeuristicPolicy, PeggingPolicy
-from artifact_pipeline.six_layer_policy import SixLayerPolicy, read_manifest
+from artifact_pipeline.six_layer_policy import SixLayerPolicy, parse_manifest
 from artifact_pipeline.table_discards import (
     TableDiscardRule,
     load_crib_table,
@@ -117,6 +118,7 @@ def _validate(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
     if args.output:
         if not args.output.parent.is_dir():
             parser.error(f"--output directory does not exist: {args.output.parent}")
+        args.output = args.output.resolve()
         if args.policy_manifest and _aliases_bundle(args.output, args.policy_manifest):
             parser.error("--output must not be, or link to, a file of the bundle")
         if args.output.exists() and any(
@@ -190,15 +192,16 @@ def _load_bundle(
     policy = None
     if needs_policy(args):
         policy = stack.enter_context(
-            SixLayerPolicy(args.policy_manifest, cache_limit=args.cache_limit)
+            SixLayerPolicy(
+                args.policy_manifest,
+                cache_limit=args.cache_limit,
+                manifest_bytes=manifest_bytes,
+            )
         )
         manifest = policy.manifest
         provenance["policy_fingerprint"] = policy.behavioral_fingerprint
     else:
-        manifest = read_manifest(args.policy_manifest)
-    # Hash and use the same manifest: refuse one replaced while loading.
-    if manifest != json.loads(manifest_bytes):
-        raise ValueError("Policy manifest changed while it was being loaded")
+        manifest = parse_manifest(manifest_bytes)
     return policy, manifest
 
 
@@ -237,6 +240,7 @@ def build_players(
     provenance: dict[str, Any] = {"discards": args.discards}
     policy: SixLayerPolicy | None = None
     manifest: Mapping[str, Any] = {}
+    components: list[Mapping[str, Any]] = []
     if args.policy_manifest:
         policy, manifest = _load_bundle(args, stack, provenance)
     discard_rule: DiscardRule = RandomDiscardRule()
@@ -245,6 +249,7 @@ def build_players(
         discard_rule = RankDiscardRule(
             load_fixed_discards(args.policy_manifest.parent, population)
         )
+        components.append(population)
         provenance["discard_population_sha256"] = population["sha256"]
     pegging: dict[str, tuple[PeggingPolicy, str]] = {
         "random": (RandomPeggingPolicy(), "uniformly random playable card"),
@@ -252,6 +257,20 @@ def build_players(
     }
     if policy is not None:
         pegging["cfr"] = (policy, "CFR+ six-layer policy from the bundle")
+        components.extend(
+            manifest[name] for name in ("probabilities", "offsets", "support", "prior")
+        )
+        components.extend(manifest["menus"])
+    # Manifest components can live behind a directory symlink skipped by rglob.
+    if (
+        args.output
+        and args.output.exists()
+        and any(
+            args.output.samefile(args.policy_manifest.parent / spec["file"])
+            for spec in components
+        )
+    ):
+        raise ValueError("--output must not link to a file of the bundle")
     tables = {player[0]: player for player in args.table_player}
     players = []
     for name in args.rungs:
@@ -350,6 +369,20 @@ def format_summary(report: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _write_report(output: Path, report: Mapping[str, Any]) -> None:
+    # Replace the directory entry without following links created during play.
+    stream = NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=output.parent, delete=False
+    )
+    temporary = Path(stream.name)
+    try:
+        with stream:
+            stream.write(json.dumps(report, indent=2) + "\n")
+        temporary.replace(output)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Play the ladder, print its summary and optionally write the report."""
     args = parse_args(argv)
@@ -364,7 +397,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     report = build_report(args, players, provenance, results)
     if args.output:
-        args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        _write_report(args.output, report)
     print(format_summary(report))
     return 0
 

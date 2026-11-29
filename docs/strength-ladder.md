@@ -195,20 +195,23 @@ python -m artifact_pipeline.strength_ladder \
   --output strength-ladder-tables-50000.json
 ```
 
-`<bundle>` is the `fixed-play-policy-inputs` artifact of
-`bundle-cfr-inputs.yml` run 45528665715. That run bundled the outputs of
-`generate-cfr-inputs.yml` run 45322543914, and these are the inputs
-`examples/fixed-play-inputs.json` pins. `--policy-manifest-sha256` makes the
-command refuse any other manifest. The November tables are the
+`<bundle>` is the `fixed-play-policy-inputs` artifact from run 45528665715.
+GitHub Actions expires it on February 23, 2027. Download and retain the
+bundle before that date to replay the run later.
+[Bundle run](https://github.com/markafitzgerald1/simulate-cribbage-games/actions/runs/45528665715)
+
+The bundle was assembled from `generate-cfr-inputs.yml` run 45322543914.
+`examples/fixed-play-inputs.json` pins that bundle. `--policy-manifest-sha256`
+makes the command refuse any other manifest. The November tables are the
 `expected_crib_points.client.json` asset of this repository's
 `expected-crib-points` release as uploaded on 2026-11-06 and the
 `expected_play_points.client.json` asset of `expected-play-points` as
 uploaded on 2026-11-25; the trainer vendors the same bytes at commit
 87bdc3f4. Those releases are replaced in place, so check a download against
-the digest below. The June
-tables are the trainer's `src/game/expectedCribPointsTable.json` at commit
-f3697d51 and `src/game/expectedPlayPointsTable.json` at commit 91d7bd7e. The
-reports record these digests:
+the digest below. The June tables are the trainer's
+`src/game/expectedCribPointsTable.json` at commit f3697d51 and
+`src/game/expectedPlayPointsTable.json` at commit 91d7bd7e. The reports
+record these digests:
 
 | Input | SHA-256 |
 | --- | --- |
