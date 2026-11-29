@@ -598,34 +598,52 @@ def run_seeded_simulator(
 
 class TestPlayRolloutScores(unittest.TestCase):
     def test_dealer_takes_immediate_win_after_heels(self) -> None:
-        returncode, output = run_seeded_simulator(
-            [
-                "--game-count",
-                "1",
-                "--initial-pone-score",
-                "119",
-                "--initial-dealer-score",
-                "117",
-                "--initial-starter",
-                "JC",
-                "--first-dealer-kept-cards",
-                "TS,5H,9H,AH",
-                "--initial-play-actions",
-                "KH",
-                "--first-dealer-play-based-on-simulations",
-                "10",
-            ]
-        )
-        self.assertEqual(returncode, 0, output)
-        self.assertRegex(output, r"His heels/nibs for 2 for Dealer \[119-119\]")
-        self.assertRegex(
-            output,
-            r"5♥ first play:\s+-1\.000 ±\s+0\.000 game points;"
-            r"\s+-4\.000 ±\s+0\.000 Δ-peg",
-        )
-        self.assertRegex(output, r"A♥ first play:\s+(?!-1\.000\b)[+-]\d+\.\d+")
-        self.assertRegex(output, r"Dealer plays 5♥ for 15\b")
-        self.assertRegex(output, r"!15 for 2 points for Dealer\. \[119-121\]")
+        args = [
+            "--game-count",
+            "1",
+            "--initial-pone-score",
+            "119",
+            "--initial-dealer-score",
+            "117",
+            "--initial-starter",
+            "JC",
+            "--first-dealer-kept-cards",
+            "TS,5H,9H,AH",
+            "--initial-play-actions",
+            "KH",
+        ]
+        for play_args, scripted_input in (
+            (["--first-dealer-play-based-on-simulations", "10"], None),
+            (
+                [
+                    "--first-dealer-play-user-entered",
+                    "--coach-play-simulated-hand-count",
+                    "10",
+                ],
+                "5H\n",
+            ),
+        ):
+            with self.subTest(play_args=play_args):
+                returncode, output = run_seeded_simulator(
+                    args + play_args, scripted_input
+                )
+                self.assertEqual(returncode, 0, output)
+                self.assertRegex(output, r"His heels/nibs for 2 for Dealer \[119-119\]")
+                # The rollout must score two for heels and two for fifteen.
+                self.assertRegex(
+                    output,
+                    r"5♥ first play:\s+-1\.000 ±\s+0\.000 game points;"
+                    r"\s+-4\.000 ±\s+0\.000 Δ-peg",
+                )
+                self.assertRegex(output, r"A♥ first play:\s+(?!-1\.000\b)[+-]\d+\.\d+")
+                if scripted_input:
+                    self.assertRegex(
+                        output,
+                        r"\(Dynamic play coach would have played the same card"
+                        r" as user did\.\)",
+                    )
+                self.assertRegex(output, r"Dealer plays 5♥ for 15\b")
+                self.assertRegex(output, r"!15 for 2 points for Dealer\. \[119-121\]")
 
     def test_dealer_reaches_candidate_after_scoring_prefix(self) -> None:
         args = [
