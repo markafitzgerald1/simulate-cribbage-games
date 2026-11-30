@@ -2,9 +2,22 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
+from functools import partial
 import math
+import multiprocessing
+from multiprocessing.connection import Connection
+import os
+from pathlib import Path
+import pickle
 import random
+from shutil import rmtree
+import signal
 import statistics
+import struct
+from tempfile import TemporaryDirectory, TemporaryFile, mkdtemp
+from threading import Barrier, Event
 import unittest
 from unittest.mock import patch
 
@@ -16,9 +29,9 @@ from artifact_pipeline.ladder_game import (
     play_game,
 )
 from artifact_pipeline.ladder_match import (
-    _FORKED_MATCH,
-    _play_forked_chunk,
-    _set_forked_match,
+    _MatchLocks,
+    _play_pairs,
+    _write_chunk,
     IntegerMoments,
     MatchAccumulator,
     chunk_ranges,
@@ -30,6 +43,8 @@ from artifact_pipeline.ladder_match import (
     run_match,
 )
 from artifact_pipeline.pegging import LegacyHeuristicPolicy
+from artifact_pipeline.six_layer_policy import SixLayerPolicy
+from artifact_pipeline.test_fixed_policy_fixtures import make_bundle
 
 
 class CountingHeuristic(LegacyHeuristicPolicy):
@@ -156,6 +171,12 @@ class TestMatchAccumulator(unittest.TestCase):
 
 
 class TestRunMatch(unittest.TestCase):
+    def test_serial_lock_is_available_without_fork_support(self):
+        with patch.object(os, "register_at_fork", None, create=True):
+            locks = _MatchLocks()
+        self.assertTrue(locks.serial.acquire(blocking=False))
+        locks.serial.release()
+
     def test_standard_error_is_the_spread_of_pair_results(self):
         pairs = 60
         per_pair = []
@@ -194,19 +215,111 @@ class TestRunMatch(unittest.TestCase):
 
     def test_a_forked_chunk_plays_its_own_pairs(self):
         # Coverage does not follow forked workers, so run the worker body here.
-        _set_forked_match(
-            {"player_a": HEURISTIC, "player_b": RANDOM, "seed": 3, "target_score": 121}
-        )
-        try:
-            chunk = _play_forked_chunk(range(2, 5))
-        finally:
-            _FORKED_MATCH.clear()
+        play_chunk = partial(_play_pairs, HEURISTIC, RANDOM, seed=3, target_score=121)
+        with TemporaryFile() as output:
+            _write_chunk(play_chunk, range(2, 5), output)
+            output.seek(0)
+            chunk = pickle.load(output)
         self.assertEqual(chunk, play_pairs(HEURISTIC, RANDOM, range(2, 5), 3))
         self.assertEqual(chunk.summary()["pairs"], 3)
 
-    def test_a_parallel_match_leaves_no_shared_state(self):
-        run_match(HEURISTIC, RANDOM, 4, 3, workers=2)
-        self.assertEqual(_FORKED_MATCH, {})
+    def test_a_forked_chunk_writes_the_worker_exception(self):
+        def invalid_chunk(_pair_range):
+            raise ValueError("invalid chunk")
+
+        with TemporaryFile() as output:
+            _write_chunk(invalid_chunk, range(1), output)
+            output.seek(0)
+            error = pickle.load(output)
+        self.assertEqual(error.args, ("invalid chunk",))
+        self.assertIsInstance(error, ValueError)
+
+    def test_abrupt_worker_exit_fails_the_match(self):
+        def deadline(*_args):
+            self.fail("The parent hung after a worker exited")
+
+        # cspell:words SIGALRM
+        previous = signal.signal(signal.SIGALRM, deadline)
+        signal.alarm(5)
+        try:
+            for status in (0, 1):
+                with (
+                    self.subTest(status=status),
+                    patch("artifact_pipeline.ladder_match.play_game") as play,
+                    self.assertRaises(BrokenProcessPool),
+                ):
+                    play.side_effect = lambda *_args, code=status: os._exit(code)
+                    run_match(HEURISTIC, RANDOM, 4, 3, workers=2)
+        finally:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, previous)
+
+    def test_worker_exit_during_result_write_fails_the_match(self):
+        # cspell:words setsid killpg
+        with TemporaryDirectory() as directory:
+            wrote_partial_result = Path(directory) / "partial-result"
+
+            def kill_writer():
+                wrote_partial_result.touch()
+                os.kill(os.getpid(), signal.SIGKILL)
+
+            def run_in_process_group():
+                os.setsid()
+                parent = os.getpid()
+                send_bytes = Connection._send_bytes  # pylint: disable=protected-access
+                peer_is_waiting = multiprocessing.get_context("fork").Event()
+                first_game = True
+
+                def keep_peer_busy(player_a, player_b, seed, target_score):
+                    nonlocal first_game
+                    if first_game:
+                        first_game = False
+                        if seed != pair_seed(3, 0):
+                            peer_is_waiting.set()
+                            signal.pause()
+                    return play_game(player_a, player_b, seed, target_score)
+
+                def interrupt_result_write():
+                    if not peer_is_waiting.wait(3):
+                        raise AssertionError("Peer worker never started")
+                    kill_writer()
+
+                def write_result_header(connection, payload):
+                    if os.getpid() != parent:
+                        # The old executor reads this header from a shared pipe.
+                        os.write(connection.fileno(), struct.pack("!i", len(payload)))
+                        interrupt_result_write()
+                    send_bytes(connection, payload)
+
+                def write_partial_file(_result, output):
+                    output.write(b"\x80")
+                    output.flush()
+                    interrupt_result_write()
+
+                with (
+                    patch.object(Connection, "_send_bytes", new=write_result_header),
+                    patch("pickle.dump", new=write_partial_file),
+                    patch(
+                        "artifact_pipeline.ladder_match.play_game", new=keep_peer_busy
+                    ),
+                    self.assertRaises(BrokenProcessPool),
+                ):
+                    run_match(HEURISTIC, RANDOM, 4, 3, workers=2)
+                self.assertEqual(multiprocessing.active_children(), [])
+
+            caller = multiprocessing.get_context("fork").Process(
+                target=run_in_process_group
+            )
+            caller.start()
+            try:
+                caller.join(5)
+                self.assertTrue(wrote_partial_result.exists())
+                self.assertEqual(caller.exitcode, 0, "Match hung or failed incorrectly")
+            finally:
+                if caller.is_alive():
+                    os.killpg(caller.pid, signal.SIGKILL)
+                    caller.join()
+                caller.close()
 
     def test_each_pair_plays_both_seatings_on_its_own_seed(self):
         with patch("artifact_pipeline.ladder_match.play_game", wraps=play_game) as spy:
@@ -239,8 +352,9 @@ class TestRunMatch(unittest.TestCase):
     def test_rejects_two_counting_policies_with_one_name(self):
         same_a = LadderPlayer("same", RandomDiscardRule(), CountingHeuristic())
         same_b = LadderPlayer("same", RandomDiscardRule(), CountingHeuristic())
-        with self.assertRaisesRegex(ValueError, "share the player name same"):
-            run_match(same_a, same_b, 1, 1)
+        for workers in (1, 2):
+            with self.assertRaisesRegex(ValueError, "share the player name same"):
+                run_match(same_a, same_b, 2, 1, workers=workers)
 
     def test_policy_decisions_are_collected_from_every_worker(self):
         policy = CountingHeuristic()
@@ -303,6 +417,89 @@ class TestRunMatch(unittest.TestCase):
                 chunk_ranges(pairs, chunks)
 
 
+class TestMappedPolicyMatches(unittest.TestCase):
+    def setUp(self):
+        root = Path(mkdtemp())
+        self.addCleanup(rmtree, root)
+        policy = self.enterContext(SixLayerPolicy(make_bundle(root)))
+        self.counted = LadderPlayer("CFR", RandomDiscardRule(), policy)
+        self.expected = [run_match(self.counted, RANDOM, 4, seed) for seed in (3, 4)]
+        self.assertNotEqual(*self.expected)
+
+    def test_concurrent_parallel_matches_use_their_own_inputs(self):
+        starting = Barrier(2, timeout=5)
+        get_context = multiprocessing.get_context
+
+        def start_together(method):
+            starting.wait()
+            return get_context(method)
+
+        with patch(
+            "artifact_pipeline.ladder_match.multiprocessing.get_context",
+            new=start_together,
+        ):
+            with ThreadPoolExecutor(2) as callers:
+                matches = [
+                    callers.submit(run_match, self.counted, RANDOM, 4, seed, workers=2)
+                    for seed in (3, 4)
+                ]
+                self.assertEqual([match.result() for match in matches], self.expected)
+
+    def test_concurrent_serial_matches_keep_their_own_counts(self):
+        playing, release = Event(), Event()
+
+        def pause_first_game(*args):
+            if not playing.is_set():
+                playing.set()
+                release.wait(5)
+            return play_game(*args)
+
+        with patch("artifact_pipeline.ladder_match.play_game", new=pause_first_game):
+            with ThreadPoolExecutor(2) as callers:
+                first = callers.submit(run_match, self.counted, RANDOM, 4, 3)
+                try:
+                    self.assertTrue(playing.wait(5))
+                    second = callers.submit(run_match, self.counted, RANDOM, 4, 4)
+                    # Without isolation, the second match finishes inside the first.
+                    try:
+                        second.result(timeout=1)
+                    except TimeoutError:
+                        pass
+                finally:
+                    release.set()
+                self.assertEqual([first.result(), second.result()], self.expected)
+
+    def test_fork_during_serial_match_does_not_inherit_the_held_lock(self):
+        playing, release = Event(), Event()
+        parent = os.getpid()
+
+        def pause_parent_game(*args):
+            if os.getpid() == parent and not playing.is_set():
+                playing.set()
+                release.wait(10)
+            return play_game(*args)
+
+        def child_match():
+            self.assertEqual(run_match(self.counted, RANDOM, 4, 4), self.expected[1])
+
+        child = multiprocessing.get_context("fork").Process(target=child_match)
+        with patch("artifact_pipeline.ladder_match.play_game", new=pause_parent_game):
+            with ThreadPoolExecutor(1) as callers:
+                first = callers.submit(run_match, self.counted, RANDOM, 4, 3)
+                try:
+                    self.assertTrue(playing.wait(5))
+                    child.start()
+                    child.join(5)
+                    self.assertEqual(child.exitcode, 0, "Forked serial match hung")
+                finally:
+                    if child.pid is not None and child.is_alive():
+                        child.kill()
+                        child.join()
+                    child.close()
+                    release.set()
+                self.assertEqual(first.result(), self.expected[0])
+
+
 class TestRunLadder(unittest.TestCase):
     def test_adjacent_rungs_and_cross_table_on_independent_deals(self):
         middle = LadderPlayer("middle", RandomDiscardRule(), LegacyHeuristicPolicy())
@@ -330,6 +527,10 @@ class TestRunLadder(unittest.TestCase):
             seed = match_seed(6, above.name, below.name)
             self.assertEqual(
                 cross[(above.name, below.name)], run_match(above, below, 12, seed)
+            )
+            self.assertEqual(
+                cross[(below.name, above.name)],
+                cross[(above.name, below.name)].inverted(),
             )
         self.assertEqual(
             run_ladder([RANDOM, middle], 12, 6),
