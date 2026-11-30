@@ -941,8 +941,9 @@ A `--rule-player` plays an older discard rule. `pre-cut` and
 in the order they are handed the cards, so the seat's stream shuffles the
 deal first. Two legacy rules are left out on purpose:
 `keep_max_pre_cut_hand_points` raises on any four-card flush keep, because
-it scores a flush against a missing starter, and the best-static rule takes
-about 19 ms a decision and prints to stdout whenever its disk cache misses.
+it scores a flush against a missing starter, and the best-static rule took
+about 19 ms a decision on an M2 once its disk cache was warm, and prints to
+stdout whenever that cache misses.
 `hand-48` is the exact hand over the 48 starters that include the player's
 own discards, from `TableDiscardRule`; its crib, when given one, still
 counts only the 46 unseen starters. Keep that rule's float totals

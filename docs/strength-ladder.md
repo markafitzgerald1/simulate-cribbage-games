@@ -79,7 +79,10 @@ cards it has not discarded and an opponent pair from the remaining 49, so
 the player's own kept cards count as possible crib cards. hand-48 is
 `TableDiscardRule(hand_starters=48)`: its hand counts 48 starters, and with a
 crib table, which it does not use here, the crib would still count only the
-46 unseen starters.
+46 unseen starters. It is a suit-aware reconstruction of the old convention of
+counting 48 starters, not a legacy function: the simulator's best-static
+scorer counts 48 starters only when a keep can make neither a flush nor his
+nobs, and 46 otherwise.
 
 The nine-player cross table, win rates in percent, each cell's standard
 error 0.03 to 0.11 points. The six players above play exactly the same
@@ -97,29 +100,34 @@ matches here as in their own table:
 | app-nov | 99.32 | 58.02 | 54.44 | 54.36 | 51.86 | 50.30 | 49.73 | | 44.42 |
 | app-nov-cfr | 99.32 | 63.48 | 60.13 | 59.93 | 58.20 | 56.32 | 55.41 | 55.58 | |
 
-What the numbers say, each step a change of discards alone:
+What the numbers say. Every step but the last changes discards alone:
 
-- **Averaging over the starter is worth 3.7 points.** hand-48 beats pre-cut
-  53.66% +/- 0.10%. The step also starts counting suits, so flushes and his
-  nobs.
+- **Averaging over the starter and counting suits are worth 3.7 points
+  together.** hand-48 beats pre-cut 53.66% +/- 0.10%. The step changes both,
+  so flushes and his nobs enter with the starter average, and the table does
+  not split the gain between them.
 - **Counting the player's own discards as starters costs nothing
   measurable.** hand against hand-48 wins 50.01% +/- 0.03%. 48,882 of the
   50,000 deal pairs split one game each.
-- **The old default's crib estimate earns most of the crib table's gain.**
-  legacy-default beats hand 52.47% +/- 0.10%, and hand-crib, with the crib
-  table, beats legacy-default 51.72% +/- 0.08%. Its random-opponent crib and
-  rank-only hand are cruder, but they still capture more than half of the
-  step from hand to hand-crib (53.93%).
+- **The old default already beats the plain hand, and the crib table beats
+  the old default.** legacy-default beats hand 52.47% +/- 0.10%, and
+  hand-crib, with the crib table, beats legacy-default 51.72% +/- 0.08%.
+  legacy-default changes both the hand (by rank only) and the crib (against a
+  random opponent), and these are head-to-head results, so they do not
+  isolate what its crib estimate alone contributes.
 - **The trainer's advice beats the old default by about 2 points with
-  heuristic pegging, and by 8.2 with CFR+.** app-june wins 52.31% +/- 0.09%
-  and app-nov 51.86% +/- 0.09% against legacy-default; app-nov-cfr wins
-  58.20% +/- 0.11%, a comparison of complete bots.
+  heuristic pegging.** app-june wins 52.31% +/- 0.09% and app-nov
+  51.86% +/- 0.09% against legacy-default. app-nov-cfr wins 58.20% +/- 0.11%,
+  but it also pegs by CFR+, so its 8.2 points compare complete bots, not
+  discards alone.
 
 Two older rules are left out on purpose. The simulator's suit-aware pre-cut
 rule, `keep_max_pre_cut_hand_points`, raises on any keep that is a four-card
 flush, because it scores the flush against a missing starter. Its best-static
-rule takes about 19 ms a decision, too slow for 100,000-game matches, and
-prints to stdout whenever its disk cache misses.
+rule is too slow for 100,000-game matches: in a short benchmark on the M2,
+starting from an empty disk cache, its first decision took 0.7 seconds and
+later ones about 19 ms each, and the cost depends on how often the cache
+misses. It also prints to stdout whenever that cache misses.
 
 Not yet on this ladder (issue #263): crib tables built against random and
 hand-only opponents, and a play table measured with heuristic pegging.
@@ -305,9 +313,9 @@ record these digests:
 | play table, June | `7420b1804f64a32a73edb2fcc7fe9f53fe427510755c8b2b3723142e503cca5c` |
 
 The pegging ladder was recorded at commit b10875a and the cross table at commit
-d01923a, both on Python 3.14.10. Later commits change only input checks and
-tests: the cross-table command above with `--pairs 300` gave identical match
-statistics and provenance at d01923a and at 06cf7ea, whose code is this page's.
+d01923a, both on Python 3.14.10. The commits from d01923a to 06cf7ea change
+only input checks and tests: the cross-table command above with `--pairs 300` gave identical match
+statistics and provenance at d01923a and at 06cf7ea.
 Workers change nothing but the time taken. They are forked, so more than one
 needs a platform with the fork start method. On an 8-core Apple M2 laptop the
 recorded pegging ladder (300,000 games) took 2 minutes 56 seconds, about a
