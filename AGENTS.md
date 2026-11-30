@@ -860,10 +860,12 @@ together, a pair and 31 or a play and the last card, because splitting one
 play's points would make the result depend on an arbitrary order within it.
 The winner's score is then recorded as 121, as a game is scored, while
 pegging totals keep every pegged point. The cap can hide a scoring bug that
-only overshoots the target, so a scoring test must make the bug decide
-whether the game ends. A test of a counting rule must use
-cards where the rule changes the result: a crib that is not a four-card flush
-cannot tell crib scoring from hand scoring.
+only overshoots the target. Check which counts run after a winning play or
+hand, and check both the capped score and the full pegging total. A test of
+crib scoring must use cards where the rule matters, such as a four-card crib
+flush whose starter is of another suit. Import the legacy adapter only when
+scoring or the legacy heuristic needs it, since importing the simulator opens
+its SQLite cache in the caller's working directory.
 
 A match (`artifact_pipeline/ladder_match.py`) plays deal pairs: two games on
 one pair seed with the seats swapped. Its standard error is the spread of the
