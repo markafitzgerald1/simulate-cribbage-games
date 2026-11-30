@@ -12,7 +12,7 @@ stdout as a Markdown table and, optionally, to a JSON file holding every
 match in both orientations.
 
 Parallel workers are forked, so --workers above 1 needs a platform with the
-fork start method.
+fork start method. Writing --output needs directory descriptor support.
 
 Usage:
     python -m artifact_pipeline.strength_ladder \\
@@ -23,16 +23,19 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-from contextlib import ExitStack
+from contextlib import ExitStack, suppress
 from dataclasses import dataclass
 import hashlib
 import json
 import multiprocessing
+import os
 from pathlib import Path
 import platform
 import random
-from tempfile import NamedTemporaryFile
+import secrets
 from typing import Any, Mapping, Sequence
+
+# cspell:words fstat O_WRONLY O_CREAT O_RDONLY
 
 from artifact_pipeline.fixed_play_inputs import load_fixed_discards
 from artifact_pipeline.generate_play_table import DiscardPolicy
@@ -90,9 +93,12 @@ def _validate(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
     if args.workers > 1 and "fork" not in multiprocessing.get_all_start_methods():
         parser.error("--workers above 1 needs the fork start method")
     if args.output:
+        if os.open not in os.supports_dir_fd:
+            parser.error("--output needs directory descriptor support")
         if not args.output.parent.is_dir():
             parser.error(f"--output directory does not exist: {args.output.parent}")
         args.output = args.output.resolve()
+        args.output_directory_stat = args.output.parent.stat(follow_symlinks=False)
         if args.policy_manifest and _aliases_bundle(args.output, args.policy_manifest):
             parser.error("--output must not be, or link to, a file of the bundle")
 
@@ -161,6 +167,31 @@ def _load_bundle(
     return policy, manifest
 
 
+def _aliases_component(output: Path, root: Path, manifest: Mapping[str, Any]) -> bool:
+    if not output.exists():
+        return False
+    specs = (
+        manifest["discard_population"],
+        manifest["probabilities"],
+        manifest["offsets"],
+        manifest["support"],
+        manifest["prior"],
+        *manifest["menus"],
+    )
+    target = output.stat()
+    for spec in specs:
+        name = spec.get("file")
+        if not isinstance(name, str) or not name:
+            continue
+        relative = Path(name)
+        if relative.is_absolute() or ".." in relative.parts:
+            continue
+        component = root / relative
+        if component.is_file() and os.path.samestat(target, component.stat()):
+            return True
+    return False
+
+
 def build_players(
     args: argparse.Namespace, stack: ExitStack
 ) -> tuple[list[LadderPlayer], dict[str, Any]]:
@@ -168,16 +199,20 @@ def build_players(
     provenance: dict[str, Any] = {"discards": args.discards}
     policy: SixLayerPolicy | None = None
     manifest: Mapping[str, Any] = {}
-    components: list[Mapping[str, Any]] = []
     if args.policy_manifest:
         policy, manifest = _load_bundle(args, stack, provenance)
+        # Also protect manifest members that this run does not load. An input
+        # behind a directory symlink may be absent from the bundle walk.
+        if args.output and _aliases_component(
+            args.output, args.policy_manifest.parent, manifest
+        ):
+            raise ValueError("--output must not link to a file of the bundle")
     discard_rule: DiscardRule = RandomDiscardRule()
     if args.discards == "bundle":
         population = manifest["discard_population"]
         discard_rule = RankDiscardRule(
             load_fixed_discards(args.policy_manifest.parent, population)
         )
-        components.append(population)
         provenance["discard_population_sha256"] = population["sha256"]
     pegging: dict[str, tuple[PeggingPolicy, str]] = {
         "random": (RandomPeggingPolicy(), "uniformly random playable card"),
@@ -185,20 +220,6 @@ def build_players(
     }
     if policy is not None:
         pegging["cfr"] = (policy, "CFR+ six-layer policy from the bundle")
-        components.extend(
-            manifest[name] for name in ("probabilities", "offsets", "support", "prior")
-        )
-        components.extend(manifest["menus"])
-    # Manifest components can live behind a directory symlink skipped by rglob.
-    if (
-        args.output
-        and args.output.exists()
-        and any(
-            args.output.samefile(args.policy_manifest.parent / spec["file"])
-            for spec in components
-        )
-    ):
-        raise ValueError("--output must not link to a file of the bundle")
     players = [
         LadderPlayer(
             name,
@@ -285,35 +306,52 @@ def format_summary(report: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _write_report(output: Path, report: Mapping[str, Any]) -> None:
-    # Replace the directory entry without following links created during play.
-    stream = NamedTemporaryFile(
-        mode="w", encoding="utf-8", dir=output.parent, delete=False
+def _require_same_directory(directory: int, expected: os.stat_result) -> None:
+    if not os.path.samestat(os.fstat(directory), expected):
+        raise ValueError("--output directory changed during the run")
+
+
+def _write_report(output: Path, directory: int, report: Mapping[str, Any]) -> None:
+    _require_same_directory(directory, output.parent.stat(follow_symlinks=False))
+    # Keep creation, replacement and cleanup in the directory opened before
+    # play, even if a parent is swapped after the check above.
+    temporary = f".ladder-{secrets.token_hex(16)}"
+    descriptor = os.open(
+        temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory
     )
-    temporary = Path(stream.name)
     try:
-        with stream:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
             stream.write(json.dumps(report, indent=2) + "\n")
-        temporary.replace(output)
-    finally:
-        temporary.unlink(missing_ok=True)
+        os.replace(temporary, output.name, src_dir_fd=directory, dst_dir_fd=directory)
+    except BaseException:
+        with suppress(FileNotFoundError):
+            os.unlink(temporary, dir_fd=directory)
+        raise
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Play the ladder, print its summary and optionally write the report."""
     args = parse_args(argv)
-    with ExitStack() as stack:
-        players, provenance = build_players(args, stack)
-        results = run_ladder(
-            players,
-            args.pairs,
-            args.seed,
-            cross_table=args.cross_table,
-            workers=args.workers,
-        )
-    report = build_report(args, players, provenance, results)
-    if args.output:
-        _write_report(args.output, report)
+    with ExitStack() as output_resources:
+        directory = None
+        if args.output:
+            directory = os.open(
+                args.output.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+            )
+            output_resources.callback(os.close, directory)
+            _require_same_directory(directory, args.output_directory_stat)
+        with ExitStack() as policy_resources:
+            players, provenance = build_players(args, policy_resources)
+            results = run_ladder(
+                players,
+                args.pairs,
+                args.seed,
+                cross_table=args.cross_table,
+                workers=args.workers,
+            )
+        report = build_report(args, players, provenance, results)
+        if directory is not None:
+            _write_report(args.output, directory, report)
     print(format_summary(report))
     return 0
 

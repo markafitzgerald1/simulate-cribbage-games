@@ -904,8 +904,12 @@ name of unittest's membership assertion, so test membership with
 Hash the manifest bytes you load, not a second read of the file, and refuse
 an `--output` that is, sits in, or hard-links to a bundle file before any game
 starts. Check manifest-referenced files too, since a directory walk skips
-directory symlinks. Replace the report atomically so a link created during
-play is never opened for writing.
+directory symlinks and some rungs skip loading parts of the bundle. Open the
+validated output directory before play and use its descriptor for the atomic
+replacement.
+Checking the parent path before a path-based rename leaves a race if that
+parent is redirected. Provide a pinned source rebuild for a recorded ladder
+whose downloaded inputs expire.
 
 A rank-only discard rule must not always keep the lowest suit of a kept rank:
 that biases suits and raised the hand-flush rate by about half, so the seat's

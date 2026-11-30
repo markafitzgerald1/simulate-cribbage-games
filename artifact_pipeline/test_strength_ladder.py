@@ -115,6 +115,14 @@ class TestArguments(unittest.TestCase):
             self.assertTrue("fork" in rejected(self, [*RANDOM_ARGS, "--workers", "2"]))
             self.assertEqual(parse_args([*RANDOM_ARGS, "--workers", "1"]).workers, 1)
 
+    def test_report_output_needs_directory_descriptor_support(self):
+        with patch.object(os, "supports_dir_fd", set()):
+            self.assertRegex(
+                rejected(self, [*RANDOM_ARGS, "--output", "report.json"]),
+                "directory descriptor support",
+            )
+            self.assertIsNone(parse_args(RANDOM_ARGS).output)
+
     def test_output_must_not_touch_the_bundle(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -271,9 +279,24 @@ class TestMain(unittest.TestCase):
 
     def test_bundle_discards_without_the_cfr_rung_skip_the_policy(self):
         with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
-            manifest = make_bundle(Path(directory))
+            root = Path(directory)
+            manifest = bundle_in(root / "bundle")
+            document = json.loads(manifest.read_bytes())
+            document["probabilities"].pop("file")
+            document["offsets"]["file"] = "../report.json"
+            (manifest.parent / document["support"]["file"]).unlink()
+            manifest.write_text(json.dumps(document), encoding="utf-8")
+            output = root / "report.json"
+            output.touch()
             args = parse_args(
-                ["--policy-manifest", str(manifest), "--rungs", "random,heuristic"]
+                [
+                    "--policy-manifest",
+                    str(manifest),
+                    "--rungs",
+                    "random,heuristic",
+                    "--output",
+                    str(output),
+                ]
             )
             with patch(
                 "artifact_pipeline.strength_ladder.SixLayerPolicy"
@@ -330,17 +353,136 @@ class TestMain(unittest.TestCase):
             manifest = bundle_in(root / "bundle")
             elsewhere = root / "components"
             elsewhere.mkdir()
-            (manifest.parent / "discards.json").rename(elsewhere / "discards.json")
             (manifest.parent / "linked").symlink_to(elsewhere, target_is_directory=True)
             document = json.loads(manifest.read_bytes())
-            document["discard_population"]["file"] = "linked/discards.json"
+            for component in ("discard_population", "probabilities"):
+                name = document[component]["file"]
+                (manifest.parent / name).rename(elsewhere / name)
+                document[component]["file"] = f"linked/{name}"
             manifest.write_text(json.dumps(document), encoding="utf-8")
-            output = root / "report.json"
-            os.link(elsewhere / "discards.json", output)
+            hard_link = root / "report.json"
             argv = ["--policy-manifest", str(manifest), "--rungs", "random,heuristic"]
-            args = parse_args([*argv, "--output", str(output)])
-            with ExitStack() as stack, self.assertRaisesRegex(ValueError, "bundle"):
-                build_players(args, stack)
+            for component in ("discard_population", "probabilities"):
+                source = manifest.parent / document[component]["file"]
+                before = source.read_bytes()
+                os.link(source, hard_link)
+                for output in (source, hard_link):
+                    with self.subTest(component=component, output=output):
+                        with self.assertRaisesRegex(ValueError, "bundle"):
+                            run_cli([*argv, "--pairs", "1", "--output", str(output)])
+                        self.assertEqual(source.read_bytes(), before)
+                hard_link.unlink()
+
+    def test_report_refuses_replaced_parent_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = bundle_in(root / "bundle")
+            before = manifest.read_bytes()
+            parent = root / "reports"
+            parent.mkdir()
+            output = parent / manifest.name
+
+            def finish_match(*args, **kwargs):
+                results = run_ladder(*args, **kwargs)
+                parent.rename(root / "old-reports")
+                parent.symlink_to(manifest.parent, target_is_directory=True)
+                return results
+
+            with patch(
+                "artifact_pipeline.strength_ladder.run_ladder", side_effect=finish_match
+            ):
+                with self.assertRaisesRegex(ValueError, "output directory changed"):
+                    run_cli(
+                        [
+                            "--policy-manifest",
+                            str(manifest),
+                            "--rungs",
+                            "random,heuristic",
+                            "--pairs",
+                            "1",
+                            "--output",
+                            str(output),
+                        ]
+                    )
+            self.assertEqual(manifest.read_bytes(), before)
+            self.assertEqual(list((root / "old-reports").iterdir()), [])
+
+    def test_report_refuses_redirected_ancestor_before_open(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bundle = root / "bundle"
+            bundle.mkdir()
+            manifest = bundle_in(bundle / "reports")
+            before = manifest.read_bytes()
+            ancestor = root / "writable"
+            (ancestor / "reports").mkdir(parents=True)
+            output = ancestor / "reports" / manifest.name
+
+            def redirect_after_validation(argv):
+                args = parse_args(argv)
+                ancestor.rename(root / "old-writable")
+                ancestor.symlink_to(bundle, target_is_directory=True)
+                return args
+
+            with patch(
+                "artifact_pipeline.strength_ladder.parse_args",
+                side_effect=redirect_after_validation,
+            ):
+                try:
+                    with self.assertRaisesRegex(ValueError, "output directory changed"):
+                        run_cli(
+                            [
+                                "--policy-manifest",
+                                str(manifest),
+                                "--rungs",
+                                "random,heuristic",
+                                "--pairs",
+                                "1",
+                                "--output",
+                                str(output),
+                            ]
+                        )
+                finally:
+                    self.assertEqual(manifest.read_bytes(), before)
+
+    def test_report_replacement_uses_the_open_directory(self):
+        replace = os.replace
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            parent, old_parent = root / "reports", root / "old-reports"
+            parent.mkdir()
+            sentinel = root / "report.json"
+            sentinel.write_text("preserve me", encoding="utf-8")
+
+            def swap_parent_and_replace(*args, **kwargs):
+                parent.rename(old_parent)
+                parent.symlink_to(root, target_is_directory=True)
+                (root / Path(args[0]).name).touch()
+                return replace(*args, **kwargs)
+
+            with patch.object(os, "replace", side_effect=swap_parent_and_replace):
+                code, _ = run_cli(
+                    [
+                        *RANDOM_ARGS,
+                        "--pairs",
+                        "1",
+                        "--output",
+                        str(parent / sentinel.name),
+                    ]
+                )
+            self.assertEqual(code, 0)
+            self.assertEqual(sentinel.read_text(encoding="utf-8"), "preserve me")
+            report = json.loads((old_parent / sentinel.name).read_bytes())
+            self.assertEqual(report["schema"], SCHEMA)
+
+    def test_report_cleans_up_after_failed_replacement(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "report.json"
+            output.mkdir()
+            with self.assertRaises(OSError):
+                run_cli([*RANDOM_ARGS, "--pairs", "1", "--output", str(output)])
+            self.assertEqual(list(root.iterdir()), [output])
 
     def test_report_replaces_a_late_link_without_writing_through_it(self):
         with tempfile.TemporaryDirectory() as directory:
