@@ -25,7 +25,8 @@ from artifact_pipeline.generate_play_table import PHYSICAL_DECK
 from artifact_pipeline.ladder_game import score_cards
 from artifact_pipeline.legacy_discards import LEGACY_RULES, LegacyDiscardRule
 from artifact_pipeline.pegging import DEALER, PONE, ROLES
-from artifact_pipeline.table_discards import TableDiscardRule
+from artifact_pipeline.table_discards import TableDiscardRule, load_crib_table
+from artifact_pipeline.test_table_discards import crib_json
 
 ALL_ZERO = [(2, 1), (3, 2), (6, 0), (8, 1), (10, 0), (12, 3)]
 
@@ -143,6 +144,24 @@ class TestLegacyDiscardRule(unittest.TestCase):
         self.assertEqual(set(twos), {(1, 0), (1, 2)})
         self.assertTrue(all(150 < n < 250 for n in twos.values()), twos)
 
+    def test_each_named_rule_keeps_its_own_best(self):
+        for dealt in deals(40, 8):
+            kept, _ = LEGACY_RULES["pre-cut"].select_discard(
+                PONE, dealt, random.Random(1)
+            )
+            self.assertEqual(
+                ranks_points(kept), max(ranks_points(k) for k in keeps(dealt))
+            )
+        for dealt in deals(6, 9):
+            for role in ROLES:
+                kept, _ = LEGACY_RULES["legacy-default"].select_discard(
+                    role, dealt, random.Random(1)
+                )
+                best = max(default_value(role, k, dealt) for k in keeps(dealt))
+                self.assertAlmostEqual(
+                    default_value(role, kept, dealt), best, places=12
+                )
+
     def test_rules_are_deterministic_per_stream(self):
         dealt = deals(1, 6)[0]
         for rule in LEGACY_RULES.values():
@@ -163,6 +182,23 @@ class TestHandOver48Starters(unittest.TestCase):
                 for role in ROLES:
                     self.assertAlmostEqual(
                         rule.keep_value(role, kept, dealt), expected, places=12
+                    )
+
+    def test_the_crib_still_counts_only_unseen_starters(self):
+        crib = load_crib_table(crib_json())
+        for dealt in deals(10, 10):
+            for kept in keeps(dealt):
+                for role in ROLES:
+                    self.assertAlmostEqual(
+                        TableDiscardRule(crib, hand_starters=48).keep_value(
+                            role, kept, dealt
+                        )
+                        - TableDiscardRule(hand_starters=48).keep_value(
+                            role, kept, dealt
+                        ),
+                        TableDiscardRule(crib).keep_value(role, kept, dealt)
+                        - TableDiscardRule().keep_value(role, kept, dealt),
+                        places=12,
                     )
 
     def test_rejects_other_starter_counts(self):

@@ -619,6 +619,15 @@ class TestRulePlayers(unittest.TestCase):
         old, h48 = players[1], players[2]
         self.assertIs(old.discard_rule, RULES["legacy-default"])
         self.assertIs(h48.discard_rule, RULES["hand-48"])
+        dealt = [(0, 0), (1, 1), (2, 2), (3, 3), (4, 0), (12, 1)]
+        self.assertEqual(
+            h48.discard_rule.keep_value(PONE, dealt[:4], dealt),
+            TableDiscardRule(hand_starters=48).keep_value(PONE, dealt[:4], dealt),
+        )
+        self.assertNotEqual(
+            h48.discard_rule.keep_value(PONE, dealt[:4], dealt),
+            TableDiscardRule().keep_value(PONE, dealt[:4], dealt),
+        )
         self.assertIsInstance(old.pegging_policy, RandomPeggingPolicy)
         self.assertIsInstance(h48.pegging_policy, LegacyHeuristicPolicy)
         self.assertEqual(old.description, "legacy-default discards, " + RANDOM_PLAY)
