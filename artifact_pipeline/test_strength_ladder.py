@@ -21,6 +21,7 @@ from artifact_pipeline.ladder_match import run_ladder
 from artifact_pipeline.pegging import DEALER, PONE, LegacyHeuristicPolicy
 from artifact_pipeline.six_layer_policy import SixLayerPolicy
 from artifact_pipeline.strength_ladder import (
+    RULES,
     SCHEMA,
     RankDiscardRule,
     _plus_minus,
@@ -37,6 +38,7 @@ from artifact_pipeline.table_discards import (
 from artifact_pipeline.test_fixed_policy_fixtures import make_bundle
 from artifact_pipeline.test_table_discards import crib_json, play_json
 
+RANDOM_PLAY = "uniformly random playable card"
 RANDOM_ARGS = ["--discards", "random", "--rungs", "random,heuristic"]
 
 
@@ -736,6 +738,130 @@ class TestTablePlayers(unittest.TestCase):
         )
         report = json.loads(output.read_text(encoding="utf-8"))
         self.assertEqual([rung["name"] for rung in report["rungs"]], [lower, upper])
+
+
+class TestRulePlayers(unittest.TestCase):
+    RANDOM = ["--discards", "random"]
+
+    def test_rejects_bad_rule_players(self):
+        for argv, reason in (
+            (
+                [
+                    "--rule-player",
+                    "old",
+                    "heuristic",
+                    "expert",
+                    "--rungs",
+                    "old,random",
+                ],
+                "rule must be one of",
+            ),
+            (
+                ["--rule-player", "old", "expert", "pre-cut", "--rungs", "old,random"],
+                "pegging must be one of",
+            ),
+            (
+                ["--rule-player", "old", "heuristic", "pre-cut"]
+                + ["--table-player", "old", "heuristic", "none", "none"]
+                + ["--rungs", "old,random"],
+                "names must be distinct",
+            ),
+            (
+                ["--rule-player", "old", "cfr", "pre-cut", "--rungs", "old,random"],
+                "--policy-manifest",
+            ),
+        ):
+            self.assertTrue(
+                reason in rejected(self, [*argv, *self.RANDOM]), (argv, reason)
+            )
+
+    def test_rule_player_names_are_literal_in_markdown(self):
+        _, printed = run_cli(
+            [
+                *self.RANDOM,
+                *["--rule-player", "x|y", "random", "pre-cut"],
+                *["--rungs", "random,x|y", "--pairs", "1"],
+            ]
+        )
+        lines = printed.splitlines()
+        self.assertTrue(r"older-rule discards for x\|y." in lines[0], printed)
+        self.assertTrue(lines[-1].startswith(r"| x\|y vs random |"), printed)
+
+    def test_rule_players_use_their_rule_and_pegging(self):
+        argv = [
+            *self.RANDOM,
+            *["--rule-player", "old", "random", "legacy-default"],
+            *["--rule-player", "h48", "heuristic", "hand-48"],
+            *["--table-player", "hand", "heuristic", "none", "none"],
+        ]
+        args = parse_args([*argv, "--rungs", "random,old,h48,hand"])
+        with ExitStack() as stack:
+            players, provenance = build_players(args, stack)
+        old, h48 = players[1], players[2]
+        self.assertIs(old.discard_rule, RULES["legacy-default"])
+        self.assertIs(h48.discard_rule, RULES["hand-48"])
+        dealt = [(0, 0), (1, 1), (2, 2), (3, 3), (4, 0), (12, 1)]
+        self.assertEqual(
+            h48.discard_rule.keep_value(PONE, dealt[:4], dealt),
+            TableDiscardRule(hand_starters=48).keep_value(PONE, dealt[:4], dealt),
+        )
+        self.assertNotEqual(
+            h48.discard_rule.keep_value(PONE, dealt[:4], dealt),
+            TableDiscardRule().keep_value(PONE, dealt[:4], dealt),
+        )
+        self.assertIsInstance(old.pegging_policy, RandomPeggingPolicy)
+        self.assertIsInstance(h48.pegging_policy, LegacyHeuristicPolicy)
+        self.assertEqual(old.description, "legacy-default discards, " + RANDOM_PLAY)
+        self.assertEqual(
+            provenance["rule_players"],
+            {
+                "old": {"pegging": "random", "rule": "legacy-default"},
+                "h48": {"pegging": "heuristic", "rule": "hand-48"},
+            },
+        )
+
+    def test_default_rungs_put_rule_players_before_table_players(self):
+        args = parse_args(
+            [
+                *["--rule-player", "old", "heuristic", "pre-cut"],
+                *["--table-player", "hand", "heuristic", "none", "none"],
+                *["--rungs", "old,hand"],
+            ]
+        )
+        self.assertEqual(args.rungs, ["old", "hand"])
+        with patch("artifact_pipeline.strength_ladder._validate"):
+            args = parse_args(
+                [
+                    *["--table-player", "hand", "heuristic", "none", "none"],
+                    *["--rule-player", "old", "heuristic", "pre-cut"],
+                ]
+            )
+        self.assertEqual(args.rungs, ["random", "heuristic", "cfr", "old", "hand"])
+
+    def test_summary_names_each_kind_of_discard(self):
+        _, printed = run_cli(
+            [
+                *self.RANDOM,
+                *["--rule-player", "old", "heuristic", "pre-cut"],
+                *["--table-player", "hand", "heuristic", "none", "none"],
+                *["--rungs", "random,old,hand", "--pairs", "2"],
+            ]
+        )
+        self.assertTrue(
+            "seed 42, random discards; older-rule discards for old; "
+            "app-table discards for hand. Win" in printed,
+            printed,
+        )
+        _, printed = run_cli(
+            [
+                *["--rule-player", "old", "heuristic", "pre-cut"],
+                *["--rule-player", "new", "heuristic", "hand-48"],
+                *["--rungs", "old,new", "--pairs", "2"],
+            ]
+        )
+        self.assertTrue(
+            "seed 42, older-rule discards for old, new. Win" in printed, printed
+        )
 
 
 if __name__ == "__main__":  # pragma: no cover

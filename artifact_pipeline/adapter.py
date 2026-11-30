@@ -23,6 +23,9 @@ from simulate_cribbage_games import (  # noqa: E402
     BEST_STATIC_SELECT_PONE_KEPT_CARDS,
     BEST_STATIC_SELECT_DEALER_KEPT_CARDS,
     DEFAULT_SELECT_PLAY,
+    DEFAULT_SELECT_PONE_KEPT_CARDS,
+    DEFAULT_SELECT_DEALER_KEPT_CARDS,
+    keep_max_pre_cut_hand_points_ignoring_suit,
 )
 
 __all__ = [
@@ -34,6 +37,9 @@ __all__ = [
     "cached_pairs_runs_and_fifteens_points",
     "BEST_STATIC_SELECT_PONE_KEPT_CARDS",
     "BEST_STATIC_SELECT_DEALER_KEPT_CARDS",
+    "DEFAULT_SELECT_PONE_KEPT_CARDS",
+    "DEFAULT_SELECT_DEALER_KEPT_CARDS",
+    "keep_max_pre_cut_hand_points_ignoring_suit",
     "legacy_select_play_rank",
     "get_canonical_pairs",
     "score_hand_over_starters",
