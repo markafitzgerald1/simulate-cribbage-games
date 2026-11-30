@@ -195,9 +195,8 @@ python -m artifact_pipeline.strength_ladder \
   --output strength-ladder-tables-50000.json
 ```
 
-`<bundle>` is the `fixed-play-policy-inputs` artifact from run 45528665715.
-GitHub Actions expires it on February 23, 2027. Download and retain the
-bundle before that date to replay the run later.
+Set `<bundle>` to the extracted `fixed-play-policy-inputs` artifact while
+it is available. GitHub Actions expires it on February 23, 2027.
 [Bundle run](https://github.com/markafitzgerald1/simulate-cribbage-games/actions/runs/45528665715)
 
 The bundle was assembled from `generate-cfr-inputs.yml` run 45322543914.
@@ -232,3 +231,43 @@ needs a platform with the fork start method. On an 8-core Apple M2 laptop the
 recorded pegging ladder (300,000 games) took 2 minutes 56 seconds, about a
 minute of it loading and verifying the policy, with a peak of about 770 MB. The
 recorded cross table (1.5 million games) took 47 minutes, with a peak of 1.1 GB.
+
+### Rebuilding the bundle from source
+
+After the artifact expires, use the two original source revisions to rebuild
+the inputs in a separate checkout. The commands use Python 3.14.10, the
+pinned Rust toolchain, and at least 16 GB of free disk space. The original
+generation took about an hour on the GitHub runner. The solve can pause after
+its budget. Run the solve command again with the same work directory and a
+fresh deadline to resume.
+
+```bash
+git clone https://github.com/markafitzgerald1/simulate-cribbage-games.git ladder-input-source
+cd ladder-input-source
+git checkout --detach dc060a8e76c421b6172c720466e5079c037953d3
+python -m pip install -r requirements.txt
+python -c "import shelve; shelve.open('start_of_hand_position_results_tallies_shelf', flag='c').close()"
+mkdir -p cfr-prior
+python -m artifact_pipeline.cfr_prior population --output cfr-prior/population.json
+python -m artifact_pipeline.cfr_prior prior \
+  --population cfr-prior/population.json --output cfr-prior/prior.bin
+(cd native/cfr && cargo build --locked --release)
+python -m scripts.run_cfr_inputs solve-job \
+  --binary native/cfr/target/release/cfr-inputs --output cfr-work \
+  --prior cfr-prior/prior.bin --evidence cfr-evidence \
+  --status-file cfr-status.txt --job replay --stop-at "$(( $(date +%s) + 21600 ))"
+```
+
+The solve command checks the menu, offset and tree digests and writes the
+support file when the policy converges. Assemble and check the bundle after
+`cfr-status.txt` records `status=converged`.
+
+```bash
+git checkout --detach 4be470246f3432992d5d8619c1552d9b957ebc29
+python -m artifact_pipeline.bundle_fixed_play_inputs \
+  --work cfr-work --prior-dir cfr-prior --output fixed-play-policy-inputs
+```
+
+Check that the printed `policy_manifest_sha256` equals the `policy.json`
+digest in the table. Use the rebuilt directory as `<bundle>` in the replay
+command, running it from the ladder checkout with the same manifest pin.
