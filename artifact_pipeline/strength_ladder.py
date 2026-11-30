@@ -89,10 +89,12 @@ class RankDiscardRule:  # pylint: disable=too-few-public-methods
         return tuple(sorted(kept)), tuple(sorted(shuffled))
 
 
-def _validate(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+def _validate_extras(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> dict[str, str]:
+    """Check the table and rule players; return each one's pegging by name."""
     extras = [*args.table_player, *args.rule_player]
     styles = extra_pegging(args)
-    known = set(RUNGS) | set(styles)
     if len(styles) != len(extras) or set(styles) & set(RUNGS):
         parser.error(
             f"--table-player and --rule-player names must be distinct and not in "
@@ -115,6 +117,12 @@ def _validate(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
     ]
     if missing:
         parser.error(f"--table-player files not found: {', '.join(missing)}")
+    return styles
+
+
+def _validate(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    styles = _validate_extras(parser, args)
+    known = set(RUNGS) | set(styles)
     names = args.rungs
     if len(names) < 2 or len(set(names)) != len(names) or set(names) - known:
         parser.error(f"--rungs needs two or more distinct names from {sorted(known)}")
