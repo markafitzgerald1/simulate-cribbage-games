@@ -81,8 +81,8 @@ the player's own kept cards count as possible crib cards. hand-48 is
 crib table, which it does not use here, the crib would still count only the
 46 unseen starters. It is a suit-aware reconstruction of the old convention of
 counting 48 starters, not a legacy function: the simulator's best-static
-scorer counts 48 starters only when a keep can make neither a flush nor his
-nobs, and 46 otherwise.
+scorer decides once per deal, counting 48 starters for every keep only when
+the six cards hold no Jack and no four cards of one suit, and 46 otherwise.
 
 The nine-player cross table, win rates in percent, each cell's standard
 error 0.03 to 0.11 points. The six players above play exactly the same
@@ -104,8 +104,9 @@ What the numbers say. Every step but the last changes discards alone:
 
 - **Averaging over the starter and counting suits are worth 3.7 points
   together.** hand-48 beats pre-cut 53.66% +/- 0.10%. The step changes both,
-  so flushes and his nobs enter with the starter average, and the table does
-  not split the gain between them.
+  so flushes and his nobs enter with the starter average, and the two rules
+  also break ties differently; the table does not split the gain between
+  these.
 - **Counting the player's own discards as starters costs nothing
   measurable.** hand against hand-48 wins 50.01% +/- 0.03%. 48,882 of the
   50,000 deal pairs split one game each.
@@ -313,9 +314,11 @@ record these digests:
 | play table, June | `7420b1804f64a32a73edb2fcc7fe9f53fe427510755c8b2b3723142e503cca5c` |
 
 The pegging ladder was recorded at commit b10875a and the cross table at commit
-d01923a, both on Python 3.14.10. The commits from d01923a to 06cf7ea change
-only input checks and tests: the cross-table command above with `--pairs 300` gave identical match
-statistics and provenance at d01923a and at 06cf7ea.
+d01923a, both on Python 3.14.10. The commits from d01923a to 06cf7ea add
+input checks, an equivalent simplification of discard keys for valid cards,
+tests and `AGENTS.md` notes: the cross-table command above with
+`--pairs 300` gave identical match statistics and provenance at d01923a and
+at 06cf7ea.
 Workers change nothing but the time taken. They are forked, so more than one
 needs a platform with the fork start method. On an 8-core Apple M2 laptop the
 recorded pegging ladder (300,000 games) took 2 minutes 56 seconds, about a
