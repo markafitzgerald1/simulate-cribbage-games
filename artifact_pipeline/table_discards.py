@@ -182,15 +182,16 @@ class TableDiscardRule:  # pylint: disable=too-few-public-methods
         as possible starters, as an older rule did; the crib never does.
         """
         ranks = tuple(sorted(rank for rank, _suit in kept))
-        unseen = _unseen_suits(dealt)
-        starters = unseen if self._hand_starters == 46 else _unseen_suits(kept)
+        starters = _unseen_suits(dealt if self._hand_starters == 46 else kept)
         signed_crib = 0.0
         if self._crib is not None:
+            unseen = starters if self._hand_starters == 46 else _unseen_suits(dealt)
             discards = [card for card in dealt if card not in kept]
-            crib = sum(
-                self._crib_points(role, discards, rank, unseen[rank])
-                for rank in range(13)
-            )
+            # A running total, not sum(): since Python 3.12 sum() compensates
+            # float rounding, which can move a near tie across the tolerance.
+            crib = 0.0
+            for rank in range(13):
+                crib += self._crib_points(role, discards, rank, unseen[rank])
             signed_crib = crib if role == DEALER else -crib
         hand = self._hand_points(kept, ranks, starters)
         if self._hand_starters == 46:

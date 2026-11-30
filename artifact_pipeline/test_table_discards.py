@@ -228,6 +228,15 @@ class TestNearTies(unittest.TestCase):
             # the other eleven in all but about 0.27**60 of seed sets.
             self.assertEqual(all(chosen), only_favoured, gap)
 
+    def test_crib_rounding_matches_the_recorded_runs_bit_for_bit(self):
+        # Pinned from the code behind the recorded PR 4 runs. A compensated
+        # sum() of the per-rank crib points rounds this keep differently, and
+        # at a near tie a last-bit change can flip the recorded choice.
+        dealt = [(2, 0), (3, 3), (5, 3), (8, 2), (9, 1), (9, 2)]
+        kept = ((2, 0), (3, 3), (5, 3), (8, 2))
+        rule = TableDiscardRule(load_crib_table(crib_json()))
+        self.assertEqual(rule.keep_value(PONE, kept, dealt), -2.028408198018792)
+
 
 class TestLoading(unittest.TestCase):
     def test_rejects_missing_or_non_numeric_means(self):
