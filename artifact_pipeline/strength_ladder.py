@@ -34,6 +34,7 @@ import multiprocessing
 from pathlib import Path
 import platform
 import random
+import re
 from tempfile import NamedTemporaryFile
 from typing import Any, Mapping, Sequence
 
@@ -334,12 +335,20 @@ def _decisions(match: Mapping[str, Any]) -> str:
     )
 
 
+def _markdown_name(name: str) -> str:
+    return re.sub(r"([\\`*_\[\]<>|~&])", r"\\\1", " ".join(name.splitlines()))
+
+
 def format_summary(report: Mapping[str, Any]) -> str:
     """Return a Markdown table of each higher rung against each lower one."""
     names = [rung["name"] for rung in report["rungs"]]
     by_pair = {(m["player"], m["opponent"]): m for m in report["matches"]}
     tables = list(report["provenance"].get("table_players", {}))
-    discards = [f"app-table discards for {', '.join(tables)}"] if tables else []
+    discards = (
+        [f"app-table discards for {', '.join(map(_markdown_name, tables))}"]
+        if tables
+        else []
+    )
     if set(names) - set(tables):
         discards.insert(0, f"{report['provenance']['discards']} discards")
     lines = [
@@ -359,7 +368,7 @@ def format_summary(report: Mapping[str, Any]) -> str:
             win, outcomes = match["win_rate"], match["pair_outcomes"]
             margin = match["point_margin"]
             lines.append(
-                f"| {names[high]} vs {names[low]} "
+                f"| {_markdown_name(names[high])} vs {_markdown_name(names[low])} "
                 f"| {_plus_minus(win['mu'], win['se'], 100)} "
                 f"| {_plus_minus(match['elo'], match['elo_se'])} "
                 f"| {outcomes['both_won']:,} / {outcomes['split']:,} "

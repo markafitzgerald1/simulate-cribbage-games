@@ -88,9 +88,13 @@ def _mean(entry: object, where: str) -> float:
     return float(value)
 
 
-def _client_keeps_relations(pair: str) -> bool:
+def _client_relations(pair: str) -> frozenset[str]:
     low, high, group = pair.split("_")
-    return group == "Suited" or "J" in (low, high)
+    if group == "Suited" or low == high == "J":
+        return frozenset((MATCHING_DISCARD, NON_MATCHING))
+    if "J" in (low, high):
+        return frozenset((MATCHING_RANK_1, MATCHING_RANK_2, NON_MATCHING))
+    return frozenset()
 
 
 def load_crib_table(
@@ -99,6 +103,7 @@ def load_crib_table(
     """Read every discard pair, seat and starter rank of a crib table."""
     cells: dict[tuple[str, str], tuple[CribCell, ...]] = {}
     for pair in get_canonical_pairs():
+        allowed_relations = _client_relations(pair)
         for role in ROLES:
             seat = table.get(pair, {})
             ranks = seat.get(role, {}) if isinstance(seat, Mapping) else {}
@@ -111,10 +116,15 @@ def load_crib_table(
                     if isinstance(cell, Mapping)
                     else {}
                 )
-                if relations and not _client_keeps_relations(pair):
+                if relations and not allowed_relations:
                     # The full artifact splits every cell by suit; the app
                     # reads the client file, which keeps only these splits.
                     raise ValueError(f"not a client crib table: {where} splits")
+                if (
+                    not isinstance(relations, Mapping)
+                    or relations.keys() - allowed_relations
+                ):
+                    raise ValueError(f"invalid starter suit relations at {where}")
                 row.append(
                     (
                         _mean(cell, where),

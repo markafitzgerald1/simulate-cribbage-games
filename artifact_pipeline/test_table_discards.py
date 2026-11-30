@@ -290,6 +290,20 @@ class TestLoading(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "matching_rank_1_suit"):
             rule.keep_value(DEALER, kept, dealt)
 
+    def test_rejects_relations_outside_the_discard_suit_partition(self):
+        for pair, relation in (
+            ("5_J_Unsuited", "matching_discard_suit"),
+            ("5_J_Suited", "matching_rank_1_suit"),
+            ("J_J_Unsuited", "matching_rank_2_suit"),
+        ):
+            with self.subTest(pair=pair, relation=relation):
+                table = crib_json()
+                table[pair][DEALER]["K"]["starter_suit_relation"][relation] = {"mu": 9}
+                with self.assertRaisesRegex(
+                    ValueError, f"invalid starter suit relations at {pair} Dealer K"
+                ):
+                    load_crib_table(table)
+
 
 if __name__ == "__main__":
     unittest.main()

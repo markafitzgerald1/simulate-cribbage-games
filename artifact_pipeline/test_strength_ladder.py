@@ -420,6 +420,8 @@ class TestTablePlayers(unittest.TestCase):
     def test_rejects_bad_table_players(self):
         app = self.table_args("app", "heuristic", self.crib)
         random_app = ["--rungs", "app,heuristic", "--discards", "random"]
+        alias = self.root / "report.json"
+        os.link(self.crib, alias)
         for argv, reason in (
             ([*app, *app, *random_app], "names must be distinct"),
             (
@@ -436,6 +438,7 @@ class TestTablePlayers(unittest.TestCase):
                 "--policy-manifest",
             ),
             ([*app, *random_app, "--output", str(self.crib)], "a table file"),
+            ([*app, *random_app, "--output", str(alias)], "a table file"),
             (
                 [*app, *self.table_args("unused", "random", self.root / "no.json")]
                 + random_app,
@@ -567,6 +570,30 @@ class TestTablePlayers(unittest.TestCase):
             ]
         )
         self.assertTrue("random discards; app-table discards for app." in mixed, mixed)
+
+    def test_player_names_are_literal_in_markdown_and_unchanged_in_json(self):
+        output = self.root / "ladder.json"
+        lower, upper = "hand\\\n*test*", "June|old"
+        _, printed = run_cli(
+            [
+                *self.table_args(lower, "heuristic"),
+                *self.table_args(upper, "heuristic"),
+                "--rungs",
+                f"{lower},{upper}",
+                "--pairs",
+                "1",
+                "--output",
+                str(output),
+            ]
+        )
+        lines = printed.splitlines()
+        self.assertEqual(len(lines), 5)
+        self.assertTrue(r"for hand\\ \*test\*, June\|old." in lines[0], printed)
+        self.assertTrue(
+            lines[4].startswith(r"| June\|old vs hand\\ \*test\* |"), printed
+        )
+        report = json.loads(output.read_text(encoding="utf-8"))
+        self.assertEqual([rung["name"] for rung in report["rungs"]], [lower, upper])
 
 
 if __name__ == "__main__":  # pragma: no cover
