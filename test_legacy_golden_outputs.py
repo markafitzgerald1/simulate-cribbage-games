@@ -15,13 +15,14 @@ assert the rules. A golden that changes because a bug was fixed is
 regenerated, and its diff is reviewed. Comparison is exact after normalizing
 timing figures in the simulator's performance lines and trailing newlines.
 
+Fixed defects: #267 (in the second, fourth, sixth and every other
+even-numbered hand, where the players have swapped roles, nested
+simulation-based play, simulation-based discard and the play coach received
+scores in the game's original seat order) changed cases B, C and E when it
+was fixed; their earlier files recorded the bug.
+
 Known recorded defects:
 
-- #267: in the second, fourth and later hands (where the players have swapped
-  roles), simulation-based play, simulation-based discard and the
-  play coach pass the nested simulation the scores in the game's original
-  seat order instead of the current hand's pone-dealer order. Cases B, C and
-  E reach an odd hand and record this.
 - #268: nested simulation-based play starts from the live score and then
   replays the starter and earlier pegging, so heels and earlier pegging
   points count twice. Case B shows the heels case; the pegging replay also
@@ -608,6 +609,60 @@ def assert_case_matches_golden(test_case: unittest.TestCase, case_name: str) -> 
             )
         )
         test_case.fail(f"Golden output mismatch for {case_name}:\n{diff}")
+
+
+class TestPositionTallies(unittest.TestCase):
+    def test_discard_rollouts_leave_unvisited_position_unchanged(self) -> None:
+        from simulate_cribbage_games import GameScoreResultsTallies, Tally
+
+        args = [
+            "--game-count",
+            "1",
+            "--unlimited-hands-per-game",
+            "--first-pone-discard-based-on-simulations",
+            "1",
+            "--first-dealer-discard-based-on-simulations",
+            "1",
+            "--tally-start-of-hand-position-results",
+        ]
+        untouched_position = "109-117[D]"
+        original_tally = GameScoreResultsTallies(Tally(1), Tally(0), Tally(1), Tally(0))
+        with tempfile.TemporaryDirectory() as temp_dir:
+            shelf_path = os.path.join(temp_dir, TALLY_SHELF_NAME)
+            with shelve.open(shelf_path, flag="c") as shelf:
+                shelf[untouched_position] = original_tally
+            code = SEED_PREFIX.format(
+                script_path=repr(str(SIMULATOR_SCRIPT)), args=args
+            )
+            result = subprocess.run(
+                [sys.executable, "-c", code],
+                cwd=temp_dir,
+                env={**os.environ, "PYTHONHASHSEED": "0", "PYTHONPATH": str(REPO_ROOT)},
+                encoding="utf-8",
+                capture_output=True,
+                check=False,
+                timeout=CASE_TIMEOUT_SECONDS,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            # Only outer hands show the starter. Count writes even for zero tallies.
+            hands_played = result.stdout.count("Cut/starter card is:")
+            # The CLI pickles new tallies under its __main__ module.
+            with (
+                patch.object(
+                    sys.modules["__main__"],
+                    "GameScoreResultsTallies",
+                    GameScoreResultsTallies,
+                    create=True,
+                ),
+                shelve.open(shelf_path, flag="r") as shelf,
+            ):
+                self.assertEqual(shelf[untouched_position], original_tally)
+                self.assertEqual(sum(shelf["117[D]-109"][:2]), 1)
+                self.assertEqual(len(shelf), hands_played + 1)
+            self.assertEqual(
+                result.stdout.count("game results tallies incremented to"),
+                hands_played,
+            )
 
 
 class TestReadmeSmokeGoldenOutputsPart1(unittest.TestCase):
