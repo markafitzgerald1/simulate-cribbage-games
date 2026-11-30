@@ -150,6 +150,14 @@ def load_play_table(
     return margins
 
 
+def _unseen_suits(cards: Sequence[PhysicalCard]) -> list[list[int]]:
+    """List, per rank, the suits of that rank not among the cards."""
+    held: list[set[int]] = [set() for _ in range(13)]
+    for rank, suit in cards:
+        held[rank].add(suit)
+    return [[suit for suit in range(4) if suit not in held[rank]] for rank in range(13)]
+
+
 class TableDiscardRule:  # pylint: disable=too-few-public-methods
     """Keep the four cards the app's hand, crib and play values rank first."""
 
@@ -174,20 +182,21 @@ class TableDiscardRule:  # pylint: disable=too-few-public-methods
         as possible starters, as an older rule did; the crib never does.
         """
         ranks = tuple(sorted(rank for rank, _suit in kept))
-        own = kept if self._hand_starters == 48 else dealt
-        value = self._hand_points(kept, ranks, own) / self._hand_starters
+        unseen = _unseen_suits(dealt)
+        starters = unseen if self._hand_starters == 46 else _unseen_suits(kept)
+        signed_crib = 0.0
         if self._crib is not None:
             discards = [card for card in dealt if card not in kept]
             crib = sum(
-                self._crib_points(
-                    role,
-                    discards,
-                    rank,
-                    [suit for suit in range(4) if (rank, suit) not in dealt],
-                )
+                self._crib_points(role, discards, rank, unseen[rank])
                 for rank in range(13)
             )
-            value += (crib if role == DEALER else -crib) / 46
+            signed_crib = crib if role == DEALER else -crib
+        hand = self._hand_points(kept, ranks, starters)
+        if self._hand_starters == 46:
+            value = (hand + signed_crib) / 46
+        else:
+            value = hand / 48 + signed_crib / 46
         if self._play is not None:
             value += self._play[(role, ranks)]
         return value
@@ -196,17 +205,16 @@ class TableDiscardRule:  # pylint: disable=too-few-public-methods
     def _hand_points(
         kept: Sequence[PhysicalCard],
         ranks: tuple[int, ...],
-        own: Sequence[PhysicalCard],
+        starters: Sequence[Sequence[int]],
     ) -> float:
-        """Total the keep's points with every starter not among own cards."""
+        """Total the keep's points with each starter suit listed per rank."""
         suits = {suit for _rank, suit in kept}
         hand = 0.0
         for rank in range(13):
-            starters = [suit for suit in range(4) if (rank, suit) not in own]
-            hand += len(starters) * cached_pairs_runs_and_fifteens_points(
+            hand += len(starters[rank]) * cached_pairs_runs_and_fifteens_points(
                 insert_sorted(ranks, rank)
             )
-            for suit in starters:
+            for suit in starters[rank]:
                 if len(suits) == 1:
                     hand += 5 if suit in suits else 4
                 hand += (JACK, suit) in kept

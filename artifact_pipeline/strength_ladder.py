@@ -34,6 +34,7 @@ import multiprocessing
 from pathlib import Path
 import platform
 import random
+import re
 from tempfile import NamedTemporaryFile
 from typing import Any, Mapping, Sequence
 
@@ -96,6 +97,11 @@ def _validate(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
         parser.error(
             f"--table-player and --rule-player names must be distinct and not in "
             f"{RUNGS}"
+        )
+    if not all(re.fullmatch(r"[A-Za-z0-9._-]+", name) for name in styles):
+        parser.error(
+            "--table-player and --rule-player names may use only letters, digits, "
+            "'.', '_' and '-'"
         )
     if set(styles.values()) - set(RUNGS):
         parser.error(f"--table-player and --rule-player pegging must be one of {RUNGS}")

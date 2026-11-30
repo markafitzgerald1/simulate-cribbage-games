@@ -601,6 +601,15 @@ class TestRulePlayers(unittest.TestCase):
                 ["--rule-player", "old", "cfr", "pre-cut", "--rungs", "old,random"],
                 "--policy-manifest",
             ),
+            (
+                ["--rule-player", "x|y", "random", "pre-cut", "--rungs", "random,x|y"],
+                "names may use only letters",
+            ),
+            (
+                ["--table-player", "a b", "random", "none", "none"]
+                + ["--rungs", "random,a b"],
+                "names may use only letters",
+            ),
         ):
             self.assertTrue(
                 reason in rejected(self, [*argv, *self.RANDOM]), (argv, reason)

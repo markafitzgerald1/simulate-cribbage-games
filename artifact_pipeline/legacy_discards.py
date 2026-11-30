@@ -7,11 +7,15 @@ the rule the simulator actually played, quirks included:
 - legacy-default keeps the four ranks with the most hand points over the 46
   unseen starters, plus the crib's expected points when dealing or minus them
   when not, against an opponent who discards two uniformly random cards.
-  Both ignore suits; it was the simulator's default discard rule.
+  That crib draws its starter from the 50 cards other than the two discards
+  and the opponent's pair from the remaining 49, so the player's own kept
+  cards stay eligible for both. Both rules ignore suits; legacy-default was
+  the simulator's default discard rule.
 
-Each legacy function returns the first best keep in the order it is handed
-the cards. The seat's discard stream shuffles the dealt cards first, so the
-rule favours no suit and no card position.
+Each legacy function settles the kept ranks first, scanning keeps in a fixed
+order of ranks, and then takes the first dealt card of each kept rank. The
+seat's discard stream shuffles the dealt cards first, so which card of a
+kept rank is kept favours no suit.
 """
 
 from __future__ import annotations
