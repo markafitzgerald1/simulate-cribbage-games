@@ -406,7 +406,11 @@ class TestPlayGame(unittest.TestCase):
         def one_hand(target):
             return self.play_fixed([(SIX_LOW, SIX_HIGH, starter)], target)
 
-        pone_wins = one_hand(pone_total)
+        with patch(
+            "artifact_pipeline.ladder_game.score_cards", wraps=score_cards
+        ) as score:
+            pone_wins = one_hand(pone_total)
+        score.assert_called_once_with(pone_kept, starter, False)
         self.assertTrue(pone_wins.first_pone_won)
         self.assertEqual(pone_wins.first_dealer_score, pegged[DEALER])
         with patch(
@@ -469,10 +473,11 @@ class TestPlayGame(unittest.TestCase):
             + score_cards(strong[4:] + quiet[4:], starter, True)
         )
         self.assertGreater(first_pone, first_dealer)
-        # Hand 2 cuts a Jack. The player who was Pone first now deals, so he
-        # scores his heels and then pairs the Ace that Pone leads.
-        deals = [(strong, quiet, starter), (quiet, quiet, (JACK_RANK, 0))]
-        target = first_pone + HEELS_POINTS + 2
+        # Hand 2 cuts a Jack. The player who was Pone first now deals and
+        # scores his heels, leaving one point to win. His Ace pair pegs two.
+        matching_ranks = tuple((rank, (suit + 1) % 4) for rank, suit in quiet)
+        deals = [(strong, quiet, starter), (quiet, matching_ranks, (JACK_RANK, 0))]
+        target = first_pone + HEELS_POINTS + 1
         outcome = self.play_fixed(deals, target)
         self.assertEqual(outcome.hands_played, 2)
         self.assertTrue(outcome.first_pone_won)
@@ -492,24 +497,26 @@ class TestPlayGame(unittest.TestCase):
             for name, rule in (("a", first), ("b", second))
         ]
         forward = play_game(players[0], players[1], 5)
-        mirrored = [
-            LadderPlayer(p.name, p.discard_rule, p.pegging_policy) for p in players
+        original_deals = [
+            [dealt for _, dealt, _ in rule.calls] for rule in (first, second)
         ]
-        original_deals = (first.calls[0][1], second.calls[0][1])
         forward_calls = first.calls + second.calls
         first.calls, second.calls = [], []
-        backward = play_game(mirrored[1], mirrored[0], 5)
-        backward_calls = first.calls + second.calls
+        backward = play_game(players[1], players[0], 5)
         # Identical rules in both seats: the swapped game is the same game.
         self.assertEqual(forward, backward)
-        self.assertEqual(sorted(forward_calls), sorted(backward_calls))
+        self.assertEqual(sorted(forward_calls), sorted(first.calls + second.calls))
         self.assertGreater(forward.hands_played, 3)
         hands = [dealt for _role, dealt, _split in forward_calls]
         self.assertEqual(len(set(hands)), len(hands))
         first.calls, second.calls = [], []
-        self.assertNotEqual(play_game(players[0], players[1], 6), forward)
-        for player, dealt in zip((first, second), original_deals):
-            self.assertNotEqual(set(player.calls[0][1]), set(dealt))
+        other_seed = play_game(players[0], players[1], 6)
+        self.assertNotEqual(other_seed, forward)
+        self.assertGreater(other_seed.hands_played, 3)
+        for player, deals in zip((first, second), original_deals):
+            for hand, (original, (_, dealt, _)) in enumerate(zip(deals, player.calls)):
+                with self.subTest(hand=hand):
+                    self.assertNotEqual(set(dealt), set(original))
 
     def test_each_player_gets_its_own_role_and_that_seat_streams(self):
         first, second = Recorder(), Recorder()
