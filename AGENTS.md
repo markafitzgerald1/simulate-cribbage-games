@@ -945,7 +945,11 @@ it scores a flush against a missing starter, and the best-static rule takes
 about 19 ms a decision and prints to stdout whenever its disk cache misses.
 `hand-48` is the exact hand over the 48 starters that include the player's
 own discards, from `TableDiscardRule`; its crib, when given one, still
-counts only the 46 unseen starters.
+counts only the 46 unseen starters. Keep that rule's float totals
+running sums in a fixed order: since Python 3.12, `sum()` over floats
+compensates rounding, which changed the last bit of about a third of the
+keep values and can move a near tie across the 1e-9 tolerance, so recorded
+runs would no longer replay.
 
 ## Lint Configuration Expectations
 

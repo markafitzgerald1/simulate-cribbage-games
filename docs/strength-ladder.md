@@ -60,11 +60,70 @@ The app-june player applies the app's current ranking to the tables it
 shipped in June 2026. The app's code then may have ranked keeps a little
 differently.
 
-Next on this ladder (issue #263): discards that ignore the starter (E(h)
-before the cut) or treat the two discards as possible starters (E(h) over
-48 starters, as older versions did), crib tables built against random and
-hand-only opponents, and a history of the simulator's past default players
-against one fixed reference.
+## Older discard rules
+
+Three more players discard by rules the simulator used before the trainer's
+tables, and all three peg with the legacy heuristic:
+
+| Player | Discards |
+| --- | --- |
+| pre-cut | the four cards that score most before the starter is cut, suits ignored |
+| hand-48 | hand, but averaged over 48 starters: the player's own two discards count as possible starters |
+| legacy-default | the simulator's default: hand over the 46 unseen starters by rank, plus or minus the crib against an opponent who discards at random, suits ignored |
+
+pre-cut and legacy-default call the legacy simulator's own keep functions
+(`artifact_pipeline/legacy_discards.py`). Both settle the kept ranks first;
+the seat's stream then shuffles the deal, so which card of a kept rank is
+kept favours no suit. legacy-default's crib averages a starter from the 50
+cards it has not discarded and an opponent pair from the remaining 49, so
+the player's own kept cards count as possible crib cards. hand-48 is
+`TableDiscardRule(hand_starters=48)`: its hand counts 48 starters, and with a
+crib table, which it does not use here, the crib would still count only the
+46 unseen starters.
+
+The nine-player cross table, win rates in percent, each cell's standard
+error 0.03 to 0.11 points. The six players above play exactly the same
+matches here as in their own table:
+
+| | random | pre-cut | hand-48 | hand | legacy-default | hand-crib | app-june | app-nov | app-nov-cfr |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| random | | 1.43 | 1.08 | 1.07 | 0.79 | 0.67 | 0.72 | 0.68 | 0.68 |
+| pre-cut | 98.57 | | 46.34 | 46.17 | 43.90 | 42.12 | 41.51 | 41.98 | 36.52 |
+| hand-48 | 98.92 | 53.66 | | 49.99 | 47.50 | 45.85 | 45.44 | 45.56 | 39.87 |
+| hand | 98.93 | 53.83 | 50.01 | | 47.53 | 46.07 | 45.41 | 45.64 | 40.07 |
+| legacy-default | 99.21 | 56.10 | 52.50 | 52.47 | | 48.28 | 47.69 | 48.14 | 41.80 |
+| hand-crib | 99.33 | 57.88 | 54.15 | 53.93 | 51.72 | | 49.36 | 49.70 | 43.68 |
+| app-june | 99.28 | 58.49 | 54.56 | 54.59 | 52.31 | 50.64 | | 50.27 | 44.59 |
+| app-nov | 99.32 | 58.02 | 54.44 | 54.36 | 51.86 | 50.30 | 49.73 | | 44.42 |
+| app-nov-cfr | 99.32 | 63.48 | 60.13 | 59.93 | 58.20 | 56.32 | 55.41 | 55.58 | |
+
+What the numbers say, each step a change of discards alone:
+
+- **Averaging over the starter is worth 3.7 points.** hand-48 beats pre-cut
+  53.66% +/- 0.10%. The step also starts counting suits, so flushes and his
+  nobs.
+- **Counting the player's own discards as starters costs nothing
+  measurable.** hand against hand-48 wins 50.01% +/- 0.03%. 48,882 of the
+  50,000 deal pairs split one game each.
+- **The old default's crib estimate earns most of the crib table's gain.**
+  legacy-default beats hand 52.47% +/- 0.10%, and hand-crib, with the crib
+  table, beats legacy-default 51.72% +/- 0.08%. Its random-opponent crib and
+  rank-only hand are cruder, but they still capture more than half of the
+  step from hand to hand-crib (53.93%).
+- **The trainer's advice beats the old default by about 2 points with
+  heuristic pegging, and by 8.2 with CFR+.** app-june wins 52.31% +/- 0.09%
+  and app-nov 51.86% +/- 0.09% against legacy-default; app-nov-cfr wins
+  58.20% +/- 0.11%, a comparison of complete bots.
+
+Two older rules are left out on purpose. The simulator's suit-aware pre-cut
+rule, `keep_max_pre_cut_hand_points`, raises on any keep that is a four-card
+flush, because it scores the flush against a missing starter. Its best-static
+rule takes about 19 ms a decision, too slow for 100,000-game matches, and
+prints to stdout whenever its disk cache misses.
+
+Not yet on this ladder (issue #263): crib tables built against random and
+hand-only opponents, and a play table measured with heuristic pegging.
+Neither is published, so neither has a digest to cite.
 
 ## Pegging alone
 
@@ -139,7 +198,9 @@ stream picks one. These are not the app's suit-aware discard tables.
 ## The full runs
 
 [`strength-ladder-tables-50000.json`](strength-ladder-tables-50000.json)
-holds the six-player cross table and
+holds the six-player cross table,
+[`strength-ladder-history-50000.json`](strength-ladder-history-50000.json)
+the nine-player one, and
 [`strength-ladder-50000.json`](strength-ladder-50000.json) the pegging
 ladder. Each holds every match in both orientations: win rates as first pone
 and as first dealer, point and pegging margins, game length, pair outcomes,
@@ -153,7 +214,8 @@ and the CFR policy's decision counts.
 
 The pegging margin is the mean, per game, of the upper player's pegging points
 minus the opponent's (his heels excluded). A game averages 9.1 to 9.2 hands
-in these matches and 8.9 to 9.3 in the cross table's.
+in these matches, 8.9 to 9.3 in the six-player cross table's and 8.9 to
+9.4 in the nine-player one's.
 
 Against the heuristic the CFR policy was called 3.60 million times. 1.23
 million calls were forced (one legal rank). None of the 2.38 million
@@ -164,7 +226,7 @@ stored row. "Off-support" does not mean untrained or uncertified. Against
 random play the share was 6.5% of 2.40 million non-forced calls. These shares
 describe these two opponents only. In the cross table, with the app's
 discards, the share was 1.5% against each heuristic player and 6.9% against
-random, again with no fallbacks.
+random, again with no fallbacks, in both cross tables.
 
 ## Reproducing them
 
@@ -193,6 +255,26 @@ python -m artifact_pipeline.strength_ladder \
   --table-player app-nov-cfr cfr crib-nov.json play-nov.json \
   --pairs 50000 --workers 8 --cross-table --seed 42 \
   --output strength-ladder-tables-50000.json
+```
+
+The nine-player cross table:
+
+```bash
+python -m artifact_pipeline.strength_ladder \
+  --policy-manifest <bundle>/policy.json \
+  --policy-manifest-sha256 bc096b75f956c2091c3be73cfe2d9eec0157c87bc30ef6e11e0b283e1007171b \
+  --discards random \
+  --rungs random,pre-cut,hand-48,hand,legacy-default,hand-crib,app-june,app-nov,app-nov-cfr \
+  --rule-player pre-cut heuristic pre-cut \
+  --rule-player hand-48 heuristic hand-48 \
+  --rule-player legacy-default heuristic legacy-default \
+  --table-player hand heuristic none none \
+  --table-player hand-crib heuristic crib-nov.json none \
+  --table-player app-june heuristic crib-june.json play-june.json \
+  --table-player app-nov heuristic crib-nov.json play-nov.json \
+  --table-player app-nov-cfr cfr crib-nov.json play-nov.json \
+  --pairs 50000 --workers 8 --cross-table --seed 42 \
+  --output strength-ladder-history-50000.json
 ```
 
 Set `<bundle>` to the extracted `fixed-play-policy-inputs` artifact while
@@ -231,6 +313,11 @@ needs a platform with the fork start method. On an 8-core Apple M2 laptop the
 recorded pegging ladder (300,000 games) took 2 minutes 56 seconds, about a
 minute of it loading and verifying the policy, with a peak of about 770 MB. The
 recorded cross table (1.5 million games) took 47 minutes, with a peak of 1.1 GB.
+The nine-player table was recorded at commit 5a3162b; its 15 matches between
+the six players above are identical to the six-player report's. With
+`--pairs 300` it gave identical match statistics and provenance at 5a3162b
+and at f17c501, after merging the base branch's later
+changes. Its 3.6 million games took 88 minutes, with a peak of 1.1 GB.
 
 ### Rebuilding the bundle from source
 
