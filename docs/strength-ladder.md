@@ -102,8 +102,8 @@ matches here as in their own table:
 
 What the numbers say. Every step but the last changes discards alone:
 
-- **Averaging over the starter and counting suits are worth 3.7 points
-  together.** hand-48 beats pre-cut 53.66% +/- 0.10%. The step changes both,
+- **Averaging over the starter, counting suits and the change of
+  tie-breaking are worth 3.7 points together.** hand-48 beats pre-cut 53.66% +/- 0.10%. The step changes both,
   so flushes and his nobs enter with the starter average, and the two rules
   also break ties differently; the table does not split the gain between
   these.
