@@ -14,13 +14,19 @@ same deal pairs and report opposite sides of one match.
 from __future__ import annotations
 
 from collections import Counter
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
+from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
 from functools import partial
 import math
 import multiprocessing
+from multiprocessing.connection import wait
+from multiprocessing.process import BaseProcess
+import os
+import pickle
+from tempfile import TemporaryFile
 from threading import Lock
-from typing import Any, Mapping, Sequence
+from typing import Any, BinaryIO, Callable, Sequence
 
 from artifact_pipeline.ladder_game import (
     TARGET_SCORE,
@@ -30,11 +36,25 @@ from artifact_pipeline.ladder_game import (
 )
 from artifact_pipeline.pegging import _stable_seed
 
-# Players can hold memory-mapped policy files that cannot be pickled, so
-# workers are forked; each worker's initializer stores its match here.
-_FORKED_MATCH: dict[str, Any] = {}
-_SERIAL_MATCH_LOCK = Lock()
-_FORK_START_LOCK = Lock()
+
+@dataclass(eq=False)
+class _MatchLocks:
+    serial: Lock = field(init=False)
+    fork_start: Lock = field(init=False)
+
+    def __post_init__(self) -> None:
+        self._reset()
+        register = getattr(os, "register_at_fork", None)
+        if register is not None:
+            register(after_in_child=self._reset)
+
+    def _reset(self) -> None:
+        # A child can inherit a lock held by a thread that exists only in its parent.
+        self.serial = Lock()
+        self.fork_start = Lock()
+
+
+_MATCH_LOCKS = _MatchLocks()
 
 
 @dataclass(frozen=True)
@@ -252,7 +272,7 @@ def play_pairs(
     target_score: int = TARGET_SCORE,
 ) -> MatchAccumulator:
     """Play deal pairs in the caller, with exclusive access to match counters."""
-    with _SERIAL_MATCH_LOCK:
+    with _MATCH_LOCKS.serial:
         return _play_pairs(player_a, player_b, pair_range, seed, target_score)
 
 
@@ -279,14 +299,73 @@ def _play_pairs(
     return accumulator
 
 
-def _set_forked_match(match: Mapping[str, Any]) -> None:
-    _FORKED_MATCH.clear()
-    _FORKED_MATCH.update(match)
+def _write_chunk(
+    play_chunk: Callable[[range], MatchAccumulator], pair_range: range, output: BinaryIO
+) -> None:
+    result: MatchAccumulator | BaseException
+    try:
+        result = play_chunk(pair_range)
+    except BaseException as error:  # pylint: disable=broad-exception-caught
+        result = error
+    pickle.dump(result, output)
+    output.flush()
 
 
-def _play_forked_chunk(pair_range: range) -> MatchAccumulator:
-    # Workers own their counters and can inherit the caller's lock held.
-    return _play_pairs(pair_range=pair_range, **_FORKED_MATCH)
+def _collect_chunks(outputs: dict[BaseProcess, BinaryIO]) -> MatchAccumulator:
+    total = MatchAccumulator()
+    pending = set(outputs)
+    while pending:
+        # A fork can inherit a sentinel's writer. Poll exit status even if
+        # that writer delays readiness after its worker has died.
+        wait([process.sentinel for process in pending], timeout=0.1)
+        for process in tuple(pending):
+            status = process.exitcode
+            if status is None:
+                continue
+            if status != 0:
+                raise BrokenProcessPool(
+                    f"Ladder worker {process.pid} exited with status {status}"
+                )
+            output = outputs[process]
+            output.seek(0)
+            try:
+                result = pickle.load(output)
+            except (EOFError, pickle.UnpicklingError) as error:
+                raise BrokenProcessPool(
+                    f"Ladder worker {process.pid} left an incomplete result"
+                ) from error
+            if isinstance(result, BaseException):
+                raise result
+            total.merge(result)
+            pending.remove(process)
+    return total
+
+
+def _run_forked_match(
+    play_chunk: Callable[[range], MatchAccumulator], ranges: Sequence[range]
+) -> MatchAccumulator:
+    # Fork inherits memory-mapped policies. Each result is read only after its
+    # writer exits successfully, so a partial write cannot block the parent.
+    context = multiprocessing.get_context("fork")
+    outputs: dict[BaseProcess, BinaryIO] = {}
+    with ExitStack() as files:
+        try:
+            with _MATCH_LOCKS.fork_start:
+                for pair_range in ranges:
+                    output = files.enter_context(TemporaryFile())
+                    process = context.Process(
+                        target=_write_chunk, args=(play_chunk, pair_range, output)
+                    )
+                    process.start()
+                    outputs[process] = output
+            return _collect_chunks(outputs)
+        finally:
+            for worker in outputs:
+                if worker.is_alive():
+                    worker.kill()
+            for worker in outputs:
+                worker.join()
+                worker.close()
 
 
 def chunk_ranges(pairs: int, chunks: int) -> list[range]:
@@ -321,26 +400,10 @@ def run_match(  # pylint: disable=too-many-arguments
         raise ValueError("A match needs at least one deal pair and one worker")
     if workers == 1:
         return play_pairs(player_a, player_b, range(pairs), seed, target_score)
-    match = {
-        "player_a": player_a,
-        "player_b": player_b,
-        "seed": seed,
-        "target_score": target_score,
-    }
-    # Forked workers inherit their own initializer arguments without pickling.
-    # The executor fails the match if a worker exits before returning a chunk.
-    total = MatchAccumulator()
-    with ProcessPoolExecutor(
-        max_workers=min(workers, pairs),
-        mp_context=multiprocessing.get_context("fork"),
-        initializer=partial(_set_forked_match, match),
-    ) as pool:
-        # The first submission forks the workers. Serialize startup across pools.
-        with _FORK_START_LOCK:
-            chunks = pool.map(_play_forked_chunk, chunk_ranges(pairs, workers * 4))
-        for chunk in chunks:
-            total.merge(chunk)
-    return total
+    play_chunk = partial(
+        _play_pairs, player_a, player_b, seed=seed, target_score=target_score
+    )
+    return _run_forked_match(play_chunk, chunk_ranges(pairs, workers))
 
 
 def run_ladder(  # pylint: disable=too-many-arguments

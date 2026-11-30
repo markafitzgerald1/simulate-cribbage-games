@@ -879,12 +879,16 @@ in either order (Mark's choice, 2026-11-27). Distinct matches draw independent
 deal pairs, so variances add when summing their estimates. Mirrored win rates
 sum to one with zero variance because they use the same observations. Adding
 or removing a rung leaves estimates for the other matches unchanged.
-Fork workers to inherit CFR policies' memory maps. An initializer supplies
-each worker's match inputs, and the executor fails the match on abrupt worker
-exit. Serialize pool startup to avoid simultaneous forks from match threads.
-Test concurrent pools with a mapped policy and run the worker body in-process
-for coverage. Workers reset and read their own decision counters. Calls in
-the parent hold a lock across resets, games, and counter reads. The CFR
+Fork workers to inherit CFR policies' memory maps and give each worker a
+contiguous range of pairs. Read a worker's private temporary result file
+after it exits successfully. A worker killed partway through a write can
+leave a shared result queue blocked while the reader waits for the rest of
+the message. Fail the match on an abnormal exit and reap the other workers.
+Serialize worker startup across match threads and test concurrent matches
+with a mapped policy. Run the worker body in-process for coverage. Workers
+reset and read their own decision counters. Serial matches hold a lock across
+resets, games, and counter reads. Scope both locks to the process so a forked
+caller can start a match while a parent thread holds either lock. The CFR
 policy's off-support calls sample its stored row, so report them apart from
 heuristic fallbacks.
 
