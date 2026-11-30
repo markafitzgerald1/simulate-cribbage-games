@@ -860,10 +860,12 @@ together, a pair and 31 or a play and the last card, because splitting one
 play's points would make the result depend on an arbitrary order within it.
 The winner's score is then recorded as 121, as a game is scored, while
 pegging totals keep every pegged point. The cap can hide a scoring bug that
-only overshoots the target, so a scoring test must make the bug decide
-whether the game ends. A test of a counting rule must use
-cards where the rule changes the result: a crib that is not a four-card flush
-cannot tell crib scoring from hand scoring.
+only overshoots the target. Check which counts run after a winning play or
+hand, and check both the capped score and the full pegging total. A test of
+crib scoring must use cards where the rule matters, such as a four-card crib
+flush whose starter is of another suit. Import the legacy adapter only when
+scoring or the legacy heuristic needs it, since importing the simulator opens
+its SQLite cache in the caller's working directory.
 
 A match (`artifact_pipeline/ladder_match.py`) plays deal pairs: two games on
 one pair seed with the seats swapped. Its standard error is the spread of the
@@ -873,19 +875,22 @@ that naive figure only for comparison. Keep the statistics as exact integer
 sums so worker partials merge exactly and the reversed match is an exact
 transform, which a test checks against actually playing B against A. Each
 match in a ladder is seeded from the ladder seed and its two players' names
-in either order (Mark's choice, 2026-11-27), so cross-table cells are
-independent: SEs combine by adding variances, and adding or removing a rung
-leaves every other cell unchanged. Common deals across cells would sharpen
-comparisons between cells but make every combined figure need a joint
-bootstrap over deals.
-Workers are forked because a CFR policy holds memory maps that cannot be
-pickled. The match reaches them through the pool initializer, never a
-parent-process global, so two matches in one process cannot pick up each
-other's players. Coverage does not follow forked workers, so a test runs the
-worker body in-process. Policies that count their own decisions are reset
-and read in each worker, because a forked child's counters never reach the
-parent; the CFR policy's off-support calls still sample its stored row, so
-report them apart from heuristic fallbacks.
+in either order (Mark's choice, 2026-11-27). Distinct matches draw independent
+deal pairs, so variances add when summing their estimates. Mirrored win rates
+sum to one with zero variance because they use the same observations. Adding
+or removing a rung leaves estimates for the other matches unchanged.
+Fork workers to inherit CFR policies' memory maps and give each worker a
+contiguous range of pairs. Read a worker's private temporary result file
+after it exits successfully. A worker killed partway through a write can
+leave a shared result queue blocked while the reader waits for the rest of
+the message. Fail the match on an abnormal exit and reap the other workers.
+Serialize worker startup across match threads and test concurrent matches
+with a mapped policy. Run the worker body in-process for coverage. Workers
+reset and read their own decision counters. Serial matches hold a lock across
+resets, games, and counter reads. Scope both locks to the process so a forked
+caller can start a match while a parent thread holds either lock. The CFR
+policy's off-support calls sample its stored row, so report them apart from
+heuristic fallbacks.
 
 `python -m artifact_pipeline.strength_ladder` runs the ladder; its rungs share
 one discard rule so that a rung's edge over the one below is pegging alone.
