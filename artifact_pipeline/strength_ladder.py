@@ -51,6 +51,7 @@ from artifact_pipeline.ladder_game import (
 from artifact_pipeline.ladder_match import MatchAccumulator, run_ladder
 from artifact_pipeline.pegging import LegacyHeuristicPolicy, PeggingPolicy
 from artifact_pipeline.six_layer_policy import SixLayerPolicy, parse_manifest
+from artifact_pipeline.legacy_discards import LEGACY_RULES
 from artifact_pipeline.table_discards import (
     TableDiscardRule,
     load_crib_table,
@@ -58,6 +59,10 @@ from artifact_pipeline.table_discards import (
 )
 
 SCHEMA = "cribbage-strength-ladder.v1"
+RULES: dict[str, DiscardRule] = {
+    **LEGACY_RULES,
+    "hand-48": TableDiscardRule(hand_starters=48),
+}
 RUNGS = ("random", "heuristic", "cfr")
 
 
@@ -84,12 +89,18 @@ class RankDiscardRule:  # pylint: disable=too-few-public-methods
 
 
 def _validate(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
-    tables = {player[0]: player for player in args.table_player}
-    known = set(RUNGS) | set(tables)
-    if len(tables) != len(args.table_player) or set(tables) & set(RUNGS):
-        parser.error(f"--table-player names must be distinct and not in {RUNGS}")
-    if any(player[1] not in RUNGS for player in args.table_player):
-        parser.error(f"--table-player pegging must be one of {RUNGS}")
+    extras = [*args.table_player, *args.rule_player]
+    styles = extra_pegging(args)
+    known = set(RUNGS) | set(styles)
+    if len(styles) != len(extras) or set(styles) & set(RUNGS):
+        parser.error(
+            f"--table-player and --rule-player names must be distinct and not in "
+            f"{RUNGS}"
+        )
+    if set(styles.values()) - set(RUNGS):
+        parser.error(f"--table-player and --rule-player pegging must be one of {RUNGS}")
+    if any(player[2] not in RULES for player in args.rule_player):
+        parser.error(f"--rule-player rule must be one of {sorted(RULES)}")
     missing = [
         path
         for player in args.table_player
@@ -101,7 +112,7 @@ def _validate(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
     names = args.rungs
     if len(names) < 2 or len(set(names)) != len(names) or set(names) - known:
         parser.error(f"--rungs needs two or more distinct names from {sorted(known)}")
-    pegging = {tables[name][1] if name in tables else name for name in names}
+    pegging = {styles.get(name, name) for name in names}
     uses_bundle_discards = bool(set(names) & set(RUNGS))
     needs_bundle = (
         args.discards == "bundle" and uses_bundle_discards
@@ -161,6 +172,14 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         metavar=("NAME", "PEGGING", "CRIB", "PLAY"),
         help="a player discarding by the app's tables; CRIB or PLAY may be none",
     )
+    parser.add_argument(
+        "--rule-player",
+        nargs=3,
+        action="append",
+        default=[],
+        metavar=("NAME", "PEGGING", "RULE"),
+        help=f"a player discarding by an older rule: one of {', '.join(RULES)}",
+    )
     parser.add_argument("--pairs", type=int, default=1000)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--workers", type=int, default=1)
@@ -171,7 +190,10 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     args.rungs = (
         [name.strip() for name in args.rungs.split(",")]
         if args.rungs is not None
-        else [*RUNGS, *(player[0] for player in args.table_player)]
+        else [
+            *RUNGS,
+            *(player[0] for player in [*args.rule_player, *args.table_player]),
+        ]
     )
     if args.policy_manifest:
         # Load components, discards and the output guard from one directory,
@@ -205,10 +227,15 @@ def _load_bundle(
     return policy, manifest
 
 
+def extra_pegging(args: argparse.Namespace) -> dict[str, str]:
+    """Return each table and rule player's pegging, by name."""
+    return {player[0]: player[1] for player in [*args.table_player, *args.rule_player]}
+
+
 def needs_policy(args: argparse.Namespace) -> bool:
     """Return whether any chosen rung pegs with the CFR policy."""
-    tables = {player[0]: player[1] for player in args.table_player}
-    return any(tables.get(name, name) == "cfr" for name in args.rungs)
+    styles = extra_pegging(args)
+    return any(styles.get(name, name) == "cfr" for name in args.rungs)
 
 
 def _load_table(path: str, provenance: dict[str, str], label: str) -> Any:
@@ -231,6 +258,20 @@ def _table_rule(player: Sequence[str], provenance: dict[str, Any]) -> DiscardRul
         None if crib is None else load_crib_table(crib),
         None if play is None else load_play_table(play),
     )
+
+
+def _extra_player(
+    args: argparse.Namespace, name: str, provenance: dict[str, Any]
+) -> tuple[DiscardRule, str, str] | None:
+    """Return a table or rule player's discard rule, pegging and label."""
+    for player in args.table_player:
+        if player[0] == name:
+            return _table_rule(player, provenance), player[1], "app-table"
+    for _, style, rule in (p for p in args.rule_player if p[0] == name):
+        record = {"pegging": style, "rule": rule}
+        provenance.setdefault("rule_players", {})[name] = record
+        return RULES[rule], style, rule
+    return None
 
 
 def build_players(
@@ -271,15 +312,13 @@ def build_players(
         )
     ):
         raise ValueError("--output must not link to a file of the bundle")
-    tables = {player[0]: player for player in args.table_player}
     players = []
     for name in args.rungs:
-        if name in tables:
-            rule = _table_rule(tables[name], provenance)
-            style = tables[name][1]
-            discards = "app-table"
-        else:
-            rule, style, discards = discard_rule, name, args.discards
+        rule, style, discards = _extra_player(args, name, provenance) or (
+            discard_rule,
+            name,
+            args.discards,
+        )
         players.append(
             LadderPlayer(
                 name,
@@ -339,8 +378,11 @@ def format_summary(report: Mapping[str, Any]) -> str:
     names = [rung["name"] for rung in report["rungs"]]
     by_pair = {(m["player"], m["opponent"]): m for m in report["matches"]}
     tables = list(report["provenance"].get("table_players", {}))
+    rules = list(report["provenance"].get("rule_players", {}))
     discards = [f"app-table discards for {', '.join(tables)}"] if tables else []
-    if set(names) - set(tables):
+    if rules:
+        discards.insert(0, f"older-rule discards for {', '.join(rules)}")
+    if set(names) - set(tables) - set(rules):
         discards.insert(0, f"{report['provenance']['discards']} discards")
     lines = [
         f"{report['pairs_per_match']:,} deal pairs per match, seed {report['seed']}, "
