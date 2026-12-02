@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
+from contextlib import contextmanager
 from functools import partial
+from importlib.machinery import SourceFileLoader
 import math
 import multiprocessing
 from multiprocessing.connection import Connection
@@ -16,11 +18,13 @@ from shutil import rmtree
 import signal
 import statistics
 import struct
+import sys
 from tempfile import TemporaryDirectory, TemporaryFile, mkdtemp
 from threading import Barrier, Event
 import unittest
 from unittest.mock import patch
 
+import artifact_pipeline
 from artifact_pipeline.ladder_game import (
     GameOutcome,
     LadderPlayer,
@@ -28,8 +32,8 @@ from artifact_pipeline.ladder_game import (
     RandomPeggingPolicy,
     play_game,
 )
+from artifact_pipeline.ladder_locks import _MatchLocks, MATCH_LOCKS
 from artifact_pipeline.ladder_match import (
-    _MatchLocks,
     _play_pairs,
     _write_chunk,
     IntegerMoments,
@@ -66,6 +70,25 @@ class CountingHeuristic(LegacyHeuristicPolicy):
 
 RANDOM = LadderPlayer("random", RandomDiscardRule(), RandomPeggingPolicy())
 HEURISTIC = LadderPlayer("heuristic", RandomDiscardRule(), LegacyHeuristicPolicy())
+ADAPTER_NAME = "artifact_pipeline.adapter"
+
+
+@contextmanager
+def _fresh_adapter_import():
+    # Force a real import and restore both places where Python caches the adapter.
+    missing = object()
+    package_attrs = vars(artifact_pipeline)
+    original_adapter = sys.modules.pop(ADAPTER_NAME, missing)
+    original_attr = package_attrs.pop("adapter", missing)
+    try:
+        yield
+    finally:
+        sys.modules.pop(ADAPTER_NAME, None)
+        if original_adapter is not missing:
+            sys.modules[ADAPTER_NAME] = original_adapter
+        package_attrs.pop("adapter", None)
+        if original_attr is not missing:
+            package_attrs["adapter"] = original_attr
 
 
 def moments_of(values, scale):
@@ -212,6 +235,62 @@ class TestRunMatch(unittest.TestCase):
         serial = run_match(HEURISTIC, RANDOM, 37, 3)
         self.assertEqual(run_match(HEURISTIC, RANDOM, 37, 3, workers=3), serial)
         self.assertNotEqual(run_match(HEURISTIC, RANDOM, 37, 4), serial)
+
+    def test_workers_started_during_serial_first_import(self):
+        for player in (RANDOM, HEURISTIC):
+            with self.subTest(first_import=player.name):
+                self._check_concurrent_import(player)
+
+    def _check_concurrent_import(self, player):
+        timeout = 30
+        importing = Event()
+        release_import = Event()
+        loader = SourceFileLoader.exec_module
+        fork_lock = MATCH_LOCKS.fork_start
+
+        def pause_adapter_import(source_loader, module):
+            if module.__name__ == ADAPTER_NAME:
+                importing.set()
+                # Hold the real module lock while the other caller starts.
+                self.assertTrue(
+                    release_import.wait(120), "Adapter import was not released"
+                )
+            loader(source_loader, module)
+
+        class ObservedForkLock:
+            def __enter__(self):
+                if not fork_lock.acquire(blocking=False):
+                    release_import.set()
+                    fork_lock.acquire()
+
+            def __exit__(self, *_args):
+                fork_lock.release()
+
+        def deadline(*_args):
+            self.fail("Parallel match hung during the serial match's first import")
+
+        with (
+            _fresh_adapter_import(),
+            patch.object(SourceFileLoader, "exec_module", new=pause_adapter_import),
+            patch.object(MATCH_LOCKS, "fork_start", new=ObservedForkLock()),
+            ThreadPoolExecutor(1) as callers,
+        ):
+            # cspell:words SIGALRM
+            previous = signal.signal(signal.SIGALRM, deadline)
+            try:
+                first = callers.submit(run_match, player, RANDOM, 2, 7)
+                self.assertTrue(
+                    importing.wait(timeout), "Serial match never imported adapter"
+                )
+                signal.alarm(timeout)
+                self.assertEqual(
+                    run_match(player, RANDOM, 2, 7, workers=2),
+                    first.result(timeout=timeout),
+                )
+            finally:
+                release_import.set()
+                signal.alarm(0)
+                signal.signal(signal.SIGALRM, previous)
 
     def test_a_forked_chunk_plays_its_own_pairs(self):
         # Coverage does not follow forked workers, so run the worker body here.

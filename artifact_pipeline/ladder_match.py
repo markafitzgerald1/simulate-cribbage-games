@@ -22,10 +22,8 @@ import math
 import multiprocessing
 from multiprocessing.connection import wait
 from multiprocessing.process import BaseProcess
-import os
 import pickle
 from tempfile import TemporaryFile
-from threading import Lock
 from typing import Any, BinaryIO, Callable, Sequence
 
 from artifact_pipeline.ladder_game import (
@@ -34,27 +32,8 @@ from artifact_pipeline.ladder_game import (
     LadderPlayer,
     play_game,
 )
+from artifact_pipeline.ladder_locks import MATCH_LOCKS
 from artifact_pipeline.pegging import _stable_seed
-
-
-@dataclass(eq=False)
-class _MatchLocks:
-    serial: Lock = field(init=False)
-    fork_start: Lock = field(init=False)
-
-    def __post_init__(self) -> None:
-        self._reset()
-        register = getattr(os, "register_at_fork", None)
-        if register is not None:
-            register(after_in_child=self._reset)
-
-    def _reset(self) -> None:
-        # A child can inherit a lock held by a thread that exists only in its parent.
-        self.serial = Lock()
-        self.fork_start = Lock()
-
-
-_MATCH_LOCKS = _MatchLocks()
 
 
 @dataclass(frozen=True)
@@ -272,7 +251,7 @@ def play_pairs(
     target_score: int = TARGET_SCORE,
 ) -> MatchAccumulator:
     """Play deal pairs in the caller, with exclusive access to match counters."""
-    with _MATCH_LOCKS.serial:
+    with MATCH_LOCKS.serial:
         return _play_pairs(player_a, player_b, pair_range, seed, target_score)
 
 
@@ -350,7 +329,8 @@ def _run_forked_match(
     outputs: dict[BaseProcess, BinaryIO] = {}
     with ExitStack() as files:
         try:
-            with _MATCH_LOCKS.fork_start:
+            # Scoring and heuristic pegging share this lock for their lazy imports.
+            with MATCH_LOCKS.fork_start:
                 for pair_range in ranges:
                     output = files.enter_context(TemporaryFile())
                     process = context.Process(
