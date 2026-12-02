@@ -3,9 +3,13 @@
 from copy import deepcopy
 import hashlib
 import json
+import os
 from pathlib import Path
+import subprocess
 import unittest
 from unittest.mock import patch
+
+import yaml  # type: ignore[import-untyped]
 
 from artifact_pipeline.export_uncertainty import build_sidecar
 from artifact_pipeline.generate_play_table import (
@@ -136,6 +140,55 @@ class TestFixedPlayRelease(unittest.TestCase):
         self.assertEqual(
             verify_bundle(self.paths, self.pin, 2), complete["__metadata__"]
         )
+
+    def test_generation_stages_both_lines_for_the_same_means(self):
+        repo = Path(__file__).resolve().parent
+        workflow = repo / ".github/workflows/generate-play-artifact.yml"
+        steps = yaml.safe_load(workflow.read_text())["jobs"]["generate-table"]["steps"]
+        generate = {step["name"]: step for step in steps if "name" in step}
+        prefix = "expected_play_points"
+        names = {
+            "full": f"{prefix}.json",
+            "means": f"{prefix}.client.json",
+            "sidecar": f"{prefix}.uncertainty.json",
+            "lines": f"{prefix}.lines.json",
+        }
+        for name, filename in names.items():
+            (self.root / filename).write_bytes(self.paths[name].read_bytes())
+        export = generate["Validate opening lines"]
+        self.assertNotIn("if", export)
+        subprocess.run(
+            ["bash", "-e", "-c", export["run"]],
+            cwd=self.root,
+            env=os.environ | {"PYTHONPATH": str(repo)},
+            check=True,
+            timeout=30,
+        )
+        digest = hashlib.sha256(self.paths["means"].read_bytes()).hexdigest()
+        filenames = (names["lines"], f"{prefix}.lines-v2.json")
+        for version, filename in enumerate(filenames, start=1):
+            with self.subTest(version=version):
+                path = self.root / filename
+                self.assertTrue(path.exists(), f"Generation did not stage {filename}")
+                lines = json.loads(path.read_bytes())
+                self.assertEqual(lines["schema"], f"expected-play-lines.v{version}")
+                self.assertEqual(lines["means_sha256"], digest)
+        upload = generate["Upload opening lines"]["with"]
+        self.assertEqual(set(upload["path"].split()), set(filenames))
+
+        legacy, current = (self.root / name for name in filenames)
+        legacy_bytes, current_bytes = legacy.read_bytes(), current.read_bytes()
+        for path, content, wrong_content in (
+            (legacy, legacy_bytes, current_bytes),
+            (current, current_bytes, legacy_bytes),
+        ):
+            with self.subTest(path=path.name):
+                bundle = self.paths | {"lines": path}
+                path.write_bytes(content)
+                verify_bundle(bundle, self.pin)
+                path.write_bytes(wrong_content)
+                with self.assertRaisesRegex(ValueError, "Invalid lines contract"):
+                    verify_bundle(bundle, self.pin)
 
     def test_bounded_offline_cli_and_export(self):
         destination = self.root / "smoke"
