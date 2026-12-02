@@ -893,9 +893,40 @@ pegging totals keep every pegged point. The cap can hide a scoring bug that
 only overshoots the target. Check which counts run after a winning play or
 hand, and check both the capped score and the full pegging total. A test of
 crib scoring must use cards where the rule matters, such as a four-card crib
-flush whose starter is of another suit. Import the legacy adapter only when
-scoring or the legacy heuristic needs it, since importing the simulator opens
-its SQLite cache in the caller's working directory.
+flush whose starter is of another suit. Keep the legacy adapter import lazy,
+since importing the simulator opens its SQLite cache in the caller's working
+directory.
+
+A match (`artifact_pipeline/ladder_match.py`) plays deal pairs: two games on
+one pair seed with the seats swapped. Its standard error is the spread of the
+per-pair results over independent pairs; the two games of a pair share cards,
+so counting them as independent games misstates it, and the summary reports
+that naive figure only for comparison. Keep the statistics as exact integer
+sums so worker partials merge exactly and the reversed match is an exact
+transform, which a test checks against actually playing B against A. Each
+match in a ladder is seeded from the ladder seed and its two players' names
+in either order (Mark's choice, 2026-11-27). Distinct matches draw independent
+deal pairs, so variances add when summing their estimates. Mirrored win rates
+sum to one with zero variance because they use the same observations. Adding
+or removing a rung leaves estimates for the other matches unchanged.
+Fork workers to inherit CFR policies' memory maps and give each worker a
+contiguous range of pairs. Read a worker's private temporary result file
+after it exits successfully. A worker killed partway through a write can
+leave a shared result queue blocked while the reader waits for the rest of
+the message. Fail the match on an abnormal exit and reap the other workers.
+Use the same process-local lock for worker startup and the lazy adapter
+imports in hand scoring and heuristic pegging. This lets workers perform
+their own first import when the parent has not needed the adapter. Callers
+must avoid concurrent unguarded imports that workers may need, including
+direct imports of the adapter. Run cache-using worker policies from a process
+that has not loaded the legacy simulator, since forking inherits SQLite
+state already initialized by the parent.
+Test concurrent matches with a mapped policy and run the worker body
+in-process for coverage. Workers reset and read their own decision counters.
+Serial matches hold a lock across resets, games, and counter reads. Reset
+both locks in the child so it can start a match even if a parent thread
+holds either lock. The CFR policy's off-support calls sample its stored row,
+so report them apart from heuristic fallbacks.
 
 ## Lint Configuration Expectations
 
