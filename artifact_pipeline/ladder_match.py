@@ -22,6 +22,7 @@ import math
 import multiprocessing
 from multiprocessing.connection import wait
 from multiprocessing.process import BaseProcess
+import os
 import pickle
 from tempfile import TemporaryFile
 from typing import Any, BinaryIO, Callable, Sequence
@@ -290,6 +291,15 @@ def _write_chunk(
     output.flush()
 
 
+def _run_chunk(
+    play_chunk: Callable[[range], MatchAccumulator], pair_range: range, output: BinaryIO
+) -> None:
+    _write_chunk(play_chunk, pair_range, output)
+    # The result file is flushed. Multiprocessing's normal exit would flush
+    # inherited standard streams, whose locks may belong to a parent thread.
+    os._exit(0)
+
+
 def _collect_chunks(outputs: dict[BaseProcess, BinaryIO]) -> MatchAccumulator:
     total = MatchAccumulator()
     pending = set(outputs)
@@ -334,17 +344,19 @@ def _run_forked_match(
                 for pair_range in ranges:
                     output = files.enter_context(TemporaryFile())
                     process = context.Process(
-                        target=_write_chunk, args=(play_chunk, pair_range, output)
+                        target=_run_chunk, args=(play_chunk, pair_range, output)
                     )
-                    process.start()
+                    # A SIGINT can arrive as soon as start returns.
                     outputs[process] = output
+                    process.start()
             return _collect_chunks(outputs)
         finally:
             for worker in outputs:
                 if worker.is_alive():
                     worker.kill()
             for worker in outputs:
-                worker.join()
+                if worker.pid is not None:
+                    worker.join()
                 worker.close()
 
 
