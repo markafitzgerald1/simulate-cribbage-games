@@ -7,9 +7,11 @@ from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
 from functools import partial
 from importlib.machinery import SourceFileLoader
+from io import BufferedWriter, RawIOBase
 import math
 import multiprocessing
 from multiprocessing.connection import Connection
+from multiprocessing.process import BaseProcess
 import os
 from pathlib import Path
 import pickle
@@ -35,6 +37,8 @@ from artifact_pipeline.ladder_game import (
 from artifact_pipeline.ladder_locks import _MatchLocks, MATCH_LOCKS
 from artifact_pipeline.ladder_match import (
     _play_pairs,
+    _run_chunk,
+    _start_worker,
     _write_chunk,
     IntegerMoments,
     MatchAccumulator,
@@ -296,7 +300,9 @@ class TestRunMatch(unittest.TestCase):
         # Coverage does not follow forked workers, so run the worker body here.
         play_chunk = partial(_play_pairs, HEURISTIC, RANDOM, seed=3, target_score=121)
         with TemporaryFile() as output:
-            _write_chunk(play_chunk, range(2, 5), output)
+            with patch("artifact_pipeline.ladder_match.os._exit") as exit_worker:
+                _run_chunk(play_chunk, range(2, 5), output)
+                exit_worker.assert_called_once_with(0)
             output.seek(0)
             chunk = pickle.load(output)
         self.assertEqual(chunk, play_pairs(HEURISTIC, RANDOM, range(2, 5), 3))
@@ -313,6 +319,234 @@ class TestRunMatch(unittest.TestCase):
         self.assertEqual(error.args, ("invalid chunk",))
         self.assertIsInstance(error, ValueError)
 
+
+class TestForkWorkerLifecycle(unittest.TestCase):
+    def test_worker_exits_after_writing_with_an_inherited_stdout_lock(self):
+        self._check_worker_exit_with_locked_stdout()
+
+    def test_worker_serialization_error_exits_with_an_inherited_stdout_lock(self):
+        self._check_worker_exit_with_locked_stdout(serialization_error=True)
+
+    def _check_worker_exit_with_locked_stdout(self, *, serialization_error=False):
+        writing, release = Event(), Event()
+        fork = os.fork
+
+        class BlockedLog(RawIOBase):
+            def writable(self):
+                return True
+
+            def write(self, data):
+                # BufferedWriter already holds its lock when it calls raw.write().
+                writing.set()
+                release.wait()
+                return len(data)
+
+        with TemporaryDirectory() as directory, BufferedWriter(BlockedLog()) as log:
+            write_finished = Path(directory) / "write-finished"
+
+            def print_to_log():
+                log.write(b"parent log\n")
+                log.flush()
+
+            def fork_while_logging():
+                # Multiprocessing flushes the parent's streams before calling fork.
+                writer = callers.submit(print_to_log)
+                pid = None
+                try:
+                    self.assertTrue(writing.wait(2), "Parent log never held the lock")
+                    pid = fork()
+                    return pid
+                finally:
+                    if pid != 0:
+                        release.set()
+                        writer.result(timeout=2)
+
+            def record_result(play_chunk, pair_range, output):
+                def fail_to_serialize(_pair_range):
+                    class LocalError(Exception):
+                        pass
+
+                    raise LocalError("cannot serialize a local exception class")
+
+                try:
+                    _write_chunk(
+                        fail_to_serialize if serialization_error else play_chunk,
+                        pair_range,
+                        output,
+                    )
+                finally:
+                    write_finished.touch()
+
+            def deadline(*_args):
+                self.assertTrue(
+                    write_finished.exists(), "Worker never finished writing"
+                )
+                self.fail(
+                    "Worker hung after failing to serialize the result"
+                    if serialization_error
+                    else "Worker hung after writing a complete result"
+                )
+
+            with (
+                ThreadPoolExecutor(1) as callers,
+                patch.object(sys, "stdout", log),
+                patch.object(os, "fork", new=fork_while_logging),
+                patch("artifact_pipeline.ladder_match._write_chunk", new=record_result),
+            ):
+                # cspell:words SIGALRM
+                previous = signal.signal(signal.SIGALRM, deadline)
+                signal.alarm(3)
+                try:
+                    if serialization_error:
+                        with self.assertRaisesRegex(
+                            BrokenProcessPool, "exited with status 1"
+                        ):
+                            run_match(RANDOM, RANDOM, 1, 7, workers=2)
+                    else:
+                        self.assertEqual(
+                            run_match(RANDOM, RANDOM, 1, 7, workers=2),
+                            run_match(RANDOM, RANDOM, 1, 7),
+                        )
+                finally:
+                    signal.alarm(0)
+                    signal.signal(signal.SIGALRM, previous)
+            self.assertTrue(write_finished.exists())
+
+    def test_interrupt_during_worker_start_reaps_the_worker(self):
+        start = BaseProcess.start
+
+        def pause_worker(*_args):
+            signal.pause()
+
+        for start_worker in (False, True):
+            with self.subTest(start_worker=start_worker):
+                children_before = set(multiprocessing.active_children())
+
+                def interrupt(process, started=start_worker):
+                    if started:
+                        start(process)
+                    signal.raise_signal(signal.SIGINT)
+
+                try:
+                    with (
+                        patch.object(BaseProcess, "start", new=interrupt),
+                        patch(
+                            "artifact_pipeline.ladder_match._play_pairs",
+                            new=pause_worker,
+                        ),
+                        self.assertRaises(KeyboardInterrupt),
+                    ):
+                        run_match(RANDOM, RANDOM, 2, 7, workers=2)
+                    self.assertEqual(
+                        set(multiprocessing.active_children()) - children_before, set()
+                    )
+                finally:
+                    for worker in (
+                        set(multiprocessing.active_children()) - children_before
+                    ):
+                        worker.kill()
+                        worker.join()
+                        worker.close()
+
+    def test_interrupt_inside_worker_start_reaps_the_worker(self):
+        for window in ("before popen assignment", "before sentinel assignment"):
+            with self.subTest(window=window):
+                self._interrupt_inside_worker_start(window)
+
+    def _interrupt_inside_worker_start(self, window):
+        # cspell:words SIGALRM waitpid WNOHANG
+        fork = os.fork
+        parent = os.getpid()
+        child = None
+        interrupted = False
+        previous_trace = sys.gettrace()
+
+        def remember_child():
+            nonlocal child
+            pid = fork()
+            if pid:
+                child = pid
+            return pid
+
+        def trace_start(frame, event, _arg):
+            nonlocal interrupted
+            if os.getpid() != parent or interrupted or child is None:
+                return trace_start
+            if window == "before popen assignment":
+                in_window = (
+                    frame.f_globals.get("__name__") == "multiprocessing.popen_fork"
+                    and frame.f_code.co_name == "_launch"
+                    and event == "return"
+                )
+            else:
+                in_window = (
+                    frame.f_code is BaseProcess.start.__code__
+                    and event == "line"
+                    and frame.f_locals["self"].pid is not None
+                    and "_sentinel" not in vars(frame.f_locals["self"])
+                )
+            if in_window:
+                interrupted = True
+                signal.raise_signal(signal.SIGINT)
+            return trace_start
+
+        def pause_worker(*_args):
+            signal.pause()
+
+        def deadline(*_args):
+            self.fail("The match did not stop after the startup SIGINT")
+
+        previous_alarm = signal.signal(signal.SIGALRM, deadline)
+        try:
+            with (
+                patch.object(os, "fork", new=remember_child),
+                patch("artifact_pipeline.ladder_match._play_pairs", new=pause_worker),
+                self.assertRaises(KeyboardInterrupt),
+            ):
+                sys.settrace(trace_start)
+                signal.alarm(5)
+                run_match(RANDOM, RANDOM, 2, 7, workers=2)
+            self.assertTrue(interrupted, "SIGINT missed the startup window")
+            # Check the actual child even if multiprocessing never registered it.
+            with self.assertRaises(ChildProcessError):
+                os.waitpid(child, os.WNOHANG)
+        finally:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, previous_alarm)
+            sys.settrace(previous_trace)
+            if child is not None:
+                try:
+                    if os.waitpid(child, os.WNOHANG)[0] == 0:
+                        os.kill(child, signal.SIGKILL)
+                        os.waitpid(child, 0)
+                except ChildProcessError:
+                    pass
+
+    def test_start_defers_only_the_parents_signal(self):
+        deliveries = []
+
+        def handle_interrupt(_signal_number, _frame):
+            deliveries.append("handled")
+
+        def start(_process):
+            # Exercise the inherited handler in-process for branch coverage.
+            with patch.object(os, "getpid", return_value=os.getpid() + 1):
+                signal.raise_signal(signal.SIGINT)
+            self.assertEqual(deliveries, ["handled"])
+            signal.raise_signal(signal.SIGINT)
+            self.assertEqual(deliveries, ["handled"])
+
+        previous = signal.signal(signal.SIGINT, handle_interrupt)
+        try:
+            with patch.object(BaseProcess, "start", new=start):
+                _start_worker(multiprocessing.get_context("fork").Process())
+            self.assertEqual(deliveries, ["handled", "handled"])
+            self.assertIs(signal.getsignal(signal.SIGINT), handle_interrupt)
+        finally:
+            signal.signal(signal.SIGINT, previous)
+
+
+class TestMatchExecution(unittest.TestCase):
     def test_abrupt_worker_exit_fails_the_match(self):
         def deadline(*_args):
             self.fail("The parent hung after a worker exited")
