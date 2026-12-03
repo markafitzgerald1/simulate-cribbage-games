@@ -38,6 +38,7 @@ from artifact_pipeline.ladder_locks import _MatchLocks, MATCH_LOCKS
 from artifact_pipeline.ladder_match import (
     _play_pairs,
     _run_chunk,
+    _start_worker,
     _write_chunk,
     IntegerMoments,
     MatchAccumulator,
@@ -318,7 +319,15 @@ class TestRunMatch(unittest.TestCase):
         self.assertEqual(error.args, ("invalid chunk",))
         self.assertIsInstance(error, ValueError)
 
+
+class TestForkWorkerLifecycle(unittest.TestCase):
     def test_worker_exits_after_writing_with_an_inherited_stdout_lock(self):
+        self._check_worker_exit_with_locked_stdout()
+
+    def test_worker_serialization_error_exits_with_an_inherited_stdout_lock(self):
+        self._check_worker_exit_with_locked_stdout(serialization_error=True)
+
+    def _check_worker_exit_with_locked_stdout(self, *, serialization_error=False):
         writing, release = Event(), Event()
         fork = os.fork
 
@@ -333,7 +342,7 @@ class TestRunMatch(unittest.TestCase):
                 return len(data)
 
         with TemporaryDirectory() as directory, BufferedWriter(BlockedLog()) as log:
-            result_written = Path(directory) / "result-written"
+            write_finished = Path(directory) / "write-finished"
 
             def print_to_log():
                 log.write(b"parent log\n")
@@ -352,15 +361,32 @@ class TestRunMatch(unittest.TestCase):
                         release.set()
                         writer.result(timeout=2)
 
-            def record_result(*args):
-                _write_chunk(*args)
-                result_written.touch()
+            def record_result(play_chunk, pair_range, output):
+                def fail_to_serialize(_pair_range):
+                    class LocalError(Exception):
+                        pass
+
+                    raise LocalError("cannot serialize a local exception class")
+
+                try:
+                    _write_chunk(
+                        fail_to_serialize if serialization_error else play_chunk,
+                        pair_range,
+                        output,
+                    )
+                finally:
+                    write_finished.touch()
 
             def deadline(*_args):
-                self.assertTrue(result_written.exists(), "Worker never wrote a result")
-                self.fail("Worker hung after writing a complete result")
+                self.assertTrue(
+                    write_finished.exists(), "Worker never finished writing"
+                )
+                self.fail(
+                    "Worker hung after failing to serialize the result"
+                    if serialization_error
+                    else "Worker hung after writing a complete result"
+                )
 
-            expected = run_match(RANDOM, RANDOM, 1, 7)
             with (
                 ThreadPoolExecutor(1) as callers,
                 patch.object(sys, "stdout", log),
@@ -371,13 +397,20 @@ class TestRunMatch(unittest.TestCase):
                 previous = signal.signal(signal.SIGALRM, deadline)
                 signal.alarm(3)
                 try:
-                    self.assertEqual(
-                        run_match(RANDOM, RANDOM, 1, 7, workers=2), expected
-                    )
+                    if serialization_error:
+                        with self.assertRaisesRegex(
+                            BrokenProcessPool, "exited with status 1"
+                        ):
+                            run_match(RANDOM, RANDOM, 1, 7, workers=2)
+                    else:
+                        self.assertEqual(
+                            run_match(RANDOM, RANDOM, 1, 7, workers=2),
+                            run_match(RANDOM, RANDOM, 1, 7),
+                        )
                 finally:
                     signal.alarm(0)
                     signal.signal(signal.SIGALRM, previous)
-            self.assertTrue(result_written.exists())
+            self.assertTrue(write_finished.exists())
 
     def test_interrupt_during_worker_start_reaps_the_worker(self):
         start = BaseProcess.start
@@ -415,6 +448,105 @@ class TestRunMatch(unittest.TestCase):
                         worker.join()
                         worker.close()
 
+    def test_interrupt_inside_worker_start_reaps_the_worker(self):
+        for window in ("before popen assignment", "before sentinel assignment"):
+            with self.subTest(window=window):
+                self._interrupt_inside_worker_start(window)
+
+    def _interrupt_inside_worker_start(self, window):
+        # cspell:words SIGALRM waitpid WNOHANG
+        fork = os.fork
+        parent = os.getpid()
+        child = None
+        interrupted = False
+        previous_trace = sys.gettrace()
+
+        def remember_child():
+            nonlocal child
+            pid = fork()
+            if pid:
+                child = pid
+            return pid
+
+        def trace_start(frame, event, _arg):
+            nonlocal interrupted
+            if os.getpid() != parent or interrupted or child is None:
+                return trace_start
+            if window == "before popen assignment":
+                in_window = (
+                    frame.f_globals.get("__name__") == "multiprocessing.popen_fork"
+                    and frame.f_code.co_name == "_launch"
+                    and event == "return"
+                )
+            else:
+                in_window = (
+                    frame.f_code is BaseProcess.start.__code__
+                    and event == "line"
+                    and frame.f_locals["self"].pid is not None
+                    and "_sentinel" not in vars(frame.f_locals["self"])
+                )
+            if in_window:
+                interrupted = True
+                signal.raise_signal(signal.SIGINT)
+            return trace_start
+
+        def pause_worker(*_args):
+            signal.pause()
+
+        def deadline(*_args):
+            self.fail("The match did not stop after the startup SIGINT")
+
+        previous_alarm = signal.signal(signal.SIGALRM, deadline)
+        try:
+            with (
+                patch.object(os, "fork", new=remember_child),
+                patch("artifact_pipeline.ladder_match._play_pairs", new=pause_worker),
+                self.assertRaises(KeyboardInterrupt),
+            ):
+                sys.settrace(trace_start)
+                signal.alarm(5)
+                run_match(RANDOM, RANDOM, 2, 7, workers=2)
+            self.assertTrue(interrupted, "SIGINT missed the startup window")
+            # Check the actual child even if multiprocessing never registered it.
+            with self.assertRaises(ChildProcessError):
+                os.waitpid(child, os.WNOHANG)
+        finally:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, previous_alarm)
+            sys.settrace(previous_trace)
+            if child is not None:
+                try:
+                    if os.waitpid(child, os.WNOHANG)[0] == 0:
+                        os.kill(child, signal.SIGKILL)
+                        os.waitpid(child, 0)
+                except ChildProcessError:
+                    pass
+
+    def test_start_defers_only_the_parents_signal(self):
+        deliveries = []
+
+        def handle_interrupt(_signal_number, _frame):
+            deliveries.append("handled")
+
+        def start(_process):
+            # Exercise the inherited handler in-process for branch coverage.
+            with patch.object(os, "getpid", return_value=os.getpid() + 1):
+                signal.raise_signal(signal.SIGINT)
+            self.assertEqual(deliveries, ["handled"])
+            signal.raise_signal(signal.SIGINT)
+            self.assertEqual(deliveries, ["handled"])
+
+        previous = signal.signal(signal.SIGINT, handle_interrupt)
+        try:
+            with patch.object(BaseProcess, "start", new=start):
+                _start_worker(multiprocessing.get_context("fork").Process())
+            self.assertEqual(deliveries, ["handled", "handled"])
+            self.assertIs(signal.getsignal(signal.SIGINT), handle_interrupt)
+        finally:
+            signal.signal(signal.SIGINT, previous)
+
+
+class TestMatchExecution(unittest.TestCase):
     def test_abrupt_worker_exit_fails_the_match(self):
         def deadline(*_args):
             self.fail("The parent hung after a worker exited")
