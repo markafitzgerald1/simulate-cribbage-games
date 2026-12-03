@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from artifact_pipeline.export_uncertainty import build_sidecar
+from artifact_pipeline.export_uncertainty import build_sidecar, decode_sidecar
 from artifact_pipeline.generate_play_table import (
     GENERATION_METHOD,
     _write_lines,
@@ -352,6 +352,39 @@ class TestPlayLines(unittest.TestCase):
 
 
 class TestPlayLinesExport(unittest.TestCase):
+    def test_resumed_measurement_cannot_write_an_impossible_v2_reply(self):
+        full, means, legacy = measured_fixture(self)
+        saved = json.loads(json.dumps(full))
+        saved["A_2_3_4"][DEALER]["opening"]["8"]["responses"] = {"0": 2, "4": 1}
+        resumed = generate_play_table(
+            None,
+            {},
+            5,
+            42,
+            hands=[(0, 1, 2, 3)],
+            existing_table=saved,
+            play_policy_fingerprint="frozen",
+        )
+        self.assertEqual(build_lines(resumed, means), legacy)
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            means_path = folder / "means.json"
+            means_path.write_bytes(means)
+            output = folder / "expected_play_points.lines-v2.json"
+            with self.assertRaisesRegex(ValueError, "Invalid Dealer response rank"):
+                _write_lines(str(output), str(means_path), resumed)
+            self.assertFalse(output.exists())
+
+    def test_v2_reader_rejects_duplicate_keys_and_nonstandard_constants(self):
+        full, means, _ = measured_fixture(self)
+        valid = json.dumps(build_lines(full, means, version=2)).encode()
+        for field, error in (
+            (b'"means_sha256": "wrong"', "Duplicate JSON key: means_sha256"),
+            (b'"extra": NaN', "JSON value is not finite"),
+        ):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, error):
+                decode_lines(b"{" + field + b"," + valid[1:], means, version=2)
+
     def test_versioned_writer_preserves_the_released_queen_king_split(self):
         full, _, _ = measured_fixture(self)
         hand = full.pop("A_2_3_4")
@@ -556,6 +589,47 @@ class TestPlayLinesExport(unittest.TestCase):
             build_sidecar("play", full_bytes, means),
             "Invalid Dealer response rank or count",
         )
+
+    def test_export_accepts_compatible_sidecar_extensions(self):
+        full, means, _ = measured_fixture(self)
+        full_bytes = json.dumps(full).encode()
+        original = build_sidecar("play", full_bytes, means)
+        with TemporaryDirectory() as directory:
+            paths = {
+                name: Path(directory) / name for name in ("full", "means", "sidecar")
+            }
+            args = ["play_lines"]
+            for name, path in paths.items():
+                args.extend((f"--{name}", str(path)))
+            paths["full"].write_bytes(full_bytes)
+            paths["means"].write_bytes(means)
+            for change in ("categories", "wording", "header", "record"):
+                sidecar = deepcopy(original)
+                if change == "categories":
+                    sidecar["record_groups"]["categories"] = {
+                        "record_count": 1,
+                        "records": {"example": {"n": 7}},
+                    }
+                elif change == "wording":
+                    sidecar["qualifications"]["play"] = "Reworded qualification."
+                elif change == "header":
+                    sidecar["extension"] = "optional header field"
+                else:
+                    sidecar["record_groups"]["totals"]["records"][
+                        "A_2_3_4/Dealer/delta"
+                    ]["extension"] = "optional record field"
+                encoded = json.dumps(sidecar).encode()
+                self.assertEqual(decode_sidecar(encoded, means), sidecar)
+                paths["sidecar"].write_bytes(encoded)
+                output = Path(directory) / change
+                with self.subTest(change=change), patch(
+                    "sys.argv", [*args, "--output", str(output)]
+                ):
+                    main()
+                    self.assertEqual(
+                        decode_lines(output.read_bytes(), means, version=2),
+                        build_lines(full, means, version=2),
+                    )
 
     def _assert_export_rejected(self, full_bytes, means_bytes, sidecar, error):
         with TemporaryDirectory() as directory:

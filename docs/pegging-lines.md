@@ -152,8 +152,9 @@ shown above selects v2. Write client means first, hash those exact on-disk
 bytes, then write the minified companion. Report minified bytes and reproducible
 gzip level-9 bytes (`mtime=0`). The generation workflow exports v2 from the
 same measurement after validating v1 and stages both versions in its Actions
-artifact. Fixed-policy bundle verification selects the schema by filename and
-rebuilds the matching companion.
+artifact. Fixed-policy bundle verification requires the corresponding schema
+under either standard filename. For custom filenames it uses the document's
+declared schema. It rebuilds the matching companion to verify the contents.
 
 ## Re-export from saved measurements
 

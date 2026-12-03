@@ -134,6 +134,20 @@ def build_lines(
     for name in ("measured_policy", "discard_policy_fingerprint"):
         if name in metadata:
             provenance[name] = metadata[name]
+    entries = [
+        [
+            OpeningLines.restore(full[key][role]["opening"], full[key][role]["n"]).rows(
+                role, version
+            )
+            for role in ROLES
+        ]
+        for key in keys
+    ]
+    # Resumed cells may contain a non-modal reply hidden by the v1 projection.
+    if version == 2:
+        for key, roles in zip(keys, entries):
+            for role_index, rows in enumerate(roles):
+                _validate_rows(rows, key.split("_"), role_index, version)
     return {
         "schema": f"expected-play-lines.v{version}",
         "means_sha256": hashlib.sha256(means_bytes).hexdigest(),
@@ -144,15 +158,7 @@ def build_lines(
         "provenance": provenance,
         "qualifications": QUALIFICATIONS,
         "keys": keys,
-        "entries": [
-            [
-                OpeningLines.restore(
-                    full[key][role]["opening"], full[key][role]["n"]
-                ).rows(role, version)
-                for role in ROLES
-            ]
-            for key in keys
-        ],
+        "entries": entries,
     }
 
 
@@ -252,10 +258,7 @@ def decode_lines(
 ) -> dict[str, Any]:
     """Validate pairing and positional cells; rejection means unavailable."""
     try:
-        data = json.loads(lines_bytes)
-        if not isinstance(data, dict):
-            raise ValueError("Lines document must be an object")
-        return _decode_document(data, means_bytes, version)
+        return _decode_document(read_json(lines_bytes), means_bytes, version)
     except (AttributeError, KeyError, TypeError, IndexError, OverflowError) as error:
         raise ValueError("Malformed lines document") from error
 
@@ -330,7 +333,22 @@ def main() -> None:
     full_bytes = args.full.read_bytes()
     means_bytes = args.means.read_bytes()
     sidecar = decode_sidecar(args.sidecar.read_bytes(), means_bytes)
-    if sidecar != build_sidecar("play", full_bytes, means_bytes):
+    expected = build_sidecar("play", full_bytes, means_bytes)
+    records = sidecar["record_groups"]["totals"]["records"]
+    expected_records = expected["record_groups"]["totals"]["records"]
+    # The decoder checks wire fields and accepts compatible prose and groups.
+    if (
+        any(
+            sidecar[name] != expected[name]
+            for name in ("table", "source_full_sha256", "provenance")
+        )
+        or records.keys() != expected_records.keys()
+        or any(
+            records[identity][field] != value
+            for identity, record in expected_records.items()
+            for field, value in record.items()
+        )
+    ):
         raise ValueError("Play sidecar does not bind the supplied full table and means")
 
     version = lines_version(args.output.name, default=2)
