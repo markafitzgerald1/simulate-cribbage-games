@@ -121,26 +121,30 @@ def _validate(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
     if args.workers > 1 and "fork" not in multiprocessing.get_all_start_methods():
         parser.error("--workers above 1 needs the fork start method")
     if args.output:
-        if os.open not in os.supports_dir_fd:
-            parser.error("--output needs directory descriptor support")
-        try:
-            args.output = args.output.resolve()
-            directory = args.output.parent.stat(follow_symlinks=False)
-        except OSError as error:
-            parser.error(f"--output directory cannot be accessed: {error.filename}")
-        if not S_ISDIR(directory.st_mode):
-            parser.error(f"--output directory is not a directory: {args.output.parent}")
-        if args.output.is_dir():
-            parser.error(f"--output must name a file: {args.output} is a directory")
-        args.output_directory_stat = directory
-        if args.policy_manifest and _aliases_bundle(args.output, args.policy_manifest):
-            parser.error("--output must not be, or link to, a file of the bundle")
-        if args.output.exists() and any(
-            path != "none" and args.output.samefile(path)
-            for player in args.table_player
-            for path in player[2:]
-        ):
-            parser.error("--output must not be a table file")
+        _validate_output(parser, args)
+
+
+def _validate_output(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if os.open not in os.supports_dir_fd:
+        parser.error("--output needs directory descriptor support")
+    try:
+        args.output = args.output.resolve()
+        directory = args.output.parent.stat(follow_symlinks=False)
+    except OSError as error:
+        parser.error(f"--output directory cannot be accessed: {error.filename}")
+    if not S_ISDIR(directory.st_mode):
+        parser.error(f"--output directory is not a directory: {args.output.parent}")
+    if args.output.is_dir():
+        parser.error(f"--output must name a file: {args.output} is a directory")
+    args.output_directory_stat = directory
+    if args.policy_manifest and _aliases_bundle(args.output, args.policy_manifest):
+        parser.error("--output must not be, or link to, a file of the bundle")
+    if args.output.exists() and any(
+        path != "none" and args.output.samefile(path)
+        for player in args.table_player
+        for path in player[2:]
+    ):
+        parser.error("--output must not be a table file")
 
 
 def _aliases_bundle(output: Path, manifest: Path) -> bool:
