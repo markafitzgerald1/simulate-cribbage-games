@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 rayon = "1.10"
-sha2 = "0.10"
+sha2 = "0.11"
 
 [dev-dependencies]
 proptest = { version = "1.11", default-features = false, features = ["std"] }
