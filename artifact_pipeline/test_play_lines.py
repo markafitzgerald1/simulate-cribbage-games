@@ -590,6 +590,44 @@ class TestPlayLinesExport(unittest.TestCase):
             "Invalid Dealer response rank or count",
         )
 
+    def test_export_rejects_mismatched_sidecar_provenance(self):
+        full, means, _ = measured_fixture(self)
+        full_bytes = json.dumps(full).encode()
+        sidecar = build_sidecar("play", full_bytes, means)
+        sidecar["provenance"]["seed"] = 43
+
+        self.assertEqual(decode_sidecar(json.dumps(sidecar).encode(), means), sidecar)
+        self._assert_export_rejected(full_bytes, means, sidecar, "does not bind")
+
+    def test_export_rejects_extra_sidecar_record_for_one_sample_role(self):
+        with patch(
+            "artifact_pipeline.generate_play_table.sample_opponent_keep",
+            return_value=(4, 5, 6, 7),
+        ):
+            full = generate_play_table(
+                None,
+                {PONE: RandomPolicy(), DEALER: RandomPolicy()},
+                1,
+                42,
+                hands=[(0, 1, 2, 3)],
+                play_policy_fingerprint="frozen",
+            )
+        full["__metadata__"]["joint_policy_converged"] = False
+        full_bytes = json.dumps(full).encode()
+        means = json.dumps(build_client_table(full)).encode()
+        sidecar = build_sidecar("play", full_bytes, means)
+        totals = sidecar["record_groups"]["totals"]
+        self.assertEqual(totals["records"], {})
+        # The role has a client mean, but one sample cannot support a measured SE.
+        totals["records"]["A_2_3_4/Dealer/delta"] = {
+            "n": 2,
+            "reported_marginal_se": 0.0,
+        }
+        totals["record_count"] = 1
+
+        self.assertEqual(decode_sidecar(json.dumps(sidecar).encode(), means), sidecar)
+        self._assert_export_rejected(full_bytes, means, sidecar, "does not bind")
+
     def test_export_accepts_compatible_sidecar_extensions(self):
         full, means, _ = measured_fixture(self)
         full_bytes = json.dumps(full).encode()
