@@ -443,6 +443,16 @@ documentation, or new modules around the legacy file. If a direct edit is
 explicitly requested, keep it minimal, explain why no safer boundary exists, and
 run the full Python validation set.
 
+`test_legacy_golden_outputs.py` compares normalized output exactly for any
+legacy edit. Its golden files record current behavior, known bugs included, so a
+golden is never evidence of correctness: assert correct cribbage behavior in
+unit tests, and never write a unit test that expects a known bug. Its seeded,
+single-process cases run in a temporary working directory with an empty tally
+shelf. Regenerate only with `--regenerate <case>` for cases the edit is
+expected to change, after showing that every other case still matches. The two
+README commands with `--process-count 2` run with one process in this suite,
+which leaves multi-process paths uncovered.
+
 Near the end of this section, observe these boundaries: agents must never
 attempt to format, lint, refactor, reorganize, modernize, or mechanically clean
 up `simulate_cribbage_games.py`. Do not run auto-formatters or bulk lint fixes
@@ -452,6 +462,20 @@ When artifact-pipeline comparisons call into `simulate_cribbage_games.py`, first
 add focused coverage for every legacy function, class, constant, and execution
 path used by that comparison. Do not use full-game comparison harnesses as a
 shortcut around the immutable-dependency coverage requirement.
+
+Multi-process runs hand workers a copy of `simulate_games_args` with the open
+tally shelf swapped for its path. In its `__main__` block, locate the shelf by
+identity, never with the tuple's `.index()`, which compares by equality: an empty shelf is a
+`Mapping` and equals the empty `Manager().dict()` statistics proxy earlier in
+the tuple (#278). Test multi-process runs by invariants of the final summary, such as the
+game count, not by golden snapshots, because spawned workers do not inherit the
+parent's random seed and their output interleaves. Run such a test in its own
+session and kill the process group on timeout or interrupt: a worker that raises
+while holding the statistics lock leaves the others blocked and the parent
+waiting forever. A plain timeout kills only the parent. Set `PYTHONUNBUFFERED`
+so that workers' summaries reach a pipe in lock order; `-u` does not reach
+spawned workers. Verify that both workers actually read a populated shelf,
+since they can still finish every game with an empty mapping.
 
 ## Code Style And Documentation
 
@@ -843,6 +867,12 @@ would replace the CFR table. A step's own time limit fails the step and leaves
 later `failure()` steps to run, so a long step gets a limit under the job's and
 its partial work is uploaded last.
 
+The pegging-policy shard release uses the same approval pattern. GitHub allows
+1,000 assets per release, so ship the pinned export ZIP as one asset, preserving
+the index and role directories for vendoring. Keep the release assets
+append-only and update the current link only after verifying the new asset.
+See [the shard contract](docs/policy-shards.md).
+
 ## Strength Ladder Games
 
 Issue #263's strength ladder plays full games to 121 between players, each a
@@ -863,9 +893,9 @@ pegging totals keep every pegged point. The cap can hide a scoring bug that
 only overshoots the target. Check which counts run after a winning play or
 hand, and check both the capped score and the full pegging total. A test of
 crib scoring must use cards where the rule matters, such as a four-card crib
-flush whose starter is of another suit. Import the legacy adapter only when
-scoring or the legacy heuristic needs it, since importing the simulator opens
-its SQLite cache in the caller's working directory.
+flush whose starter is of another suit. Keep the legacy adapter import lazy,
+since importing the simulator opens its SQLite cache in the caller's working
+directory.
 
 A match (`artifact_pipeline/ladder_match.py`) plays deal pairs: two games on
 one pair seed with the seats swapped. Its standard error is the spread of the
@@ -884,13 +914,21 @@ contiguous range of pairs. Read a worker's private temporary result file
 after it exits successfully. A worker killed partway through a write can
 leave a shared result queue blocked while the reader waits for the rest of
 the message. Fail the match on an abnormal exit and reap the other workers.
-Serialize worker startup across match threads and test concurrent matches
-with a mapped policy. Run the worker body in-process for coverage. Workers
-reset and read their own decision counters. Serial matches hold a lock across
-resets, games, and counter reads. Scope both locks to the process so a forked
-caller can start a match while a parent thread holds either lock. The CFR
-policy's off-support calls sample its stored row, so report them apart from
-heuristic fallbacks.
+Use the same process-local lock for worker startup and the lazy adapter
+imports in hand scoring and heuristic pegging. This lets workers perform
+their own first import when the parent has not needed the adapter. Callers
+must avoid concurrent unguarded imports that workers may need, including
+direct imports of the adapter. Run cache-using worker policies from a process
+that has not loaded the legacy simulator, since forking inherits SQLite
+state already initialized by the parent.
+Test concurrent startup with stand-in workers and run the worker body
+in-process for coverage. Exercise real forks with a mapped policy from a
+single-threaded test process. Hold both locks in the parent to test that the
+child can acquire each one. Workers reset and read their own decision counters.
+Serial matches hold a lock across resets, games, and counter reads. Reset
+both locks in the child so it can start a match even if a parent thread
+holds either lock. The CFR policy's off-support calls sample its stored row,
+so report them apart from heuristic fallbacks.
 
 `python -m artifact_pipeline.strength_ladder` runs the ladder; its rungs share
 one discard rule so that a rung's edge over the one below is pegging alone.
@@ -1086,3 +1124,12 @@ sidecar afterward from the final full bytes.
 Artifact-only discovery replaces the default coverage data. Append the root
 release acceptance and legacy ratchet tests before the combined local threshold;
 CI combines their default-suite data with artifact data instead.
+
+Browser policy shards ([their format](docs/policy-shards.md)) read rows only
+through `SixLayerPolicy.menu_rows`, the one place that maps a menu record to
+its global row, offset and support byte; do not re-derive that mapping in
+another module. The export keeps every row, including those the seat's own
+zero-count actions cannot reach: the app's review needs a row after a player
+leaves the policy, and the app must replay the solver's event rules exactly,
+since a history recorded differently finds no row. The trainer checked its
+port by enumerating every feasible opponent keep for real shards.

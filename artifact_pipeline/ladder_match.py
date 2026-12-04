@@ -24,8 +24,10 @@ from multiprocessing.connection import wait
 from multiprocessing.process import BaseProcess
 import os
 import pickle
+import signal
 from tempfile import TemporaryFile
-from threading import Lock
+from threading import current_thread, main_thread
+from types import FrameType
 from typing import Any, BinaryIO, Callable, Sequence
 
 from artifact_pipeline.ladder_game import (
@@ -34,27 +36,8 @@ from artifact_pipeline.ladder_game import (
     LadderPlayer,
     play_game,
 )
+from artifact_pipeline.ladder_locks import MATCH_LOCKS
 from artifact_pipeline.pegging import _stable_seed
-
-
-@dataclass(eq=False)
-class _MatchLocks:
-    serial: Lock = field(init=False)
-    fork_start: Lock = field(init=False)
-
-    def __post_init__(self) -> None:
-        self._reset()
-        register = getattr(os, "register_at_fork", None)
-        if register is not None:
-            register(after_in_child=self._reset)
-
-    def _reset(self) -> None:
-        # A child can inherit a lock held by a thread that exists only in its parent.
-        self.serial = Lock()
-        self.fork_start = Lock()
-
-
-_MATCH_LOCKS = _MatchLocks()
 
 
 @dataclass(frozen=True)
@@ -272,7 +255,7 @@ def play_pairs(
     target_score: int = TARGET_SCORE,
 ) -> MatchAccumulator:
     """Play deal pairs in the caller, with exclusive access to match counters."""
-    with _MATCH_LOCKS.serial:
+    with MATCH_LOCKS.serial:
         return _play_pairs(player_a, player_b, pair_range, seed, target_score)
 
 
@@ -311,6 +294,19 @@ def _write_chunk(
     output.flush()
 
 
+def _run_chunk(
+    play_chunk: Callable[[range], MatchAccumulator], pair_range: range, output: BinaryIO
+) -> None:
+    status = 1
+    try:
+        _write_chunk(play_chunk, pair_range, output)
+        status = 0
+    finally:
+        # Even a failed write must bypass multiprocessing's stream flush.
+        # An inherited stream lock may belong to a parent thread.
+        os._exit(status)
+
+
 def _collect_chunks(outputs: dict[BaseProcess, BinaryIO]) -> MatchAccumulator:
     total = MatchAccumulator()
     pending = set(outputs)
@@ -341,6 +337,33 @@ def _collect_chunks(outputs: dict[BaseProcess, BinaryIO]) -> MatchAccumulator:
     return total
 
 
+def _start_worker(process: BaseProcess) -> None:
+    # Python only runs signal handlers on the main thread. Defer SIGINT there
+    # until start has recorded the child PID and sentinel for cleanup.
+    previous = signal.getsignal(signal.SIGINT)
+    if current_thread() is not main_thread() or not callable(previous):
+        process.start()
+        return
+
+    parent = os.getpid()
+    pending: tuple[int, FrameType | None] | None = None
+
+    def defer(signal_number: int, frame: FrameType | None) -> None:
+        nonlocal pending
+        if os.getpid() == parent:
+            pending = signal_number, frame
+        else:
+            previous(signal_number, frame)
+
+    try:
+        signal.signal(signal.SIGINT, defer)
+        process.start()
+    finally:
+        signal.signal(signal.SIGINT, previous)
+        if pending is not None:
+            previous(*pending)
+
+
 def _run_forked_match(
     play_chunk: Callable[[range], MatchAccumulator], ranges: Sequence[range]
 ) -> MatchAccumulator:
@@ -350,21 +373,24 @@ def _run_forked_match(
     outputs: dict[BaseProcess, BinaryIO] = {}
     with ExitStack() as files:
         try:
-            with _MATCH_LOCKS.fork_start:
+            # Scoring and heuristic pegging share this lock for their lazy imports.
+            with MATCH_LOCKS.fork_start:
                 for pair_range in ranges:
                     output = files.enter_context(TemporaryFile())
                     process = context.Process(
-                        target=_write_chunk, args=(play_chunk, pair_range, output)
+                        target=_run_chunk, args=(play_chunk, pair_range, output)
                     )
-                    process.start()
+                    # Cleanup must see the worker when a deferred SIGINT runs.
                     outputs[process] = output
+                    _start_worker(process)
             return _collect_chunks(outputs)
         finally:
             for worker in outputs:
                 if worker.is_alive():
                     worker.kill()
             for worker in outputs:
-                worker.join()
+                if worker.pid is not None:
+                    worker.join()
                 worker.close()
 
 

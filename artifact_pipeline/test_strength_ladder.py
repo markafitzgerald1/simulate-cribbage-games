@@ -123,6 +123,21 @@ class TestArguments(unittest.TestCase):
             )
             self.assertIsNone(parse_args(RANDOM_ARGS).output)
 
+    def test_output_symlink_requires_a_resolved_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            missing = root / "missing"
+            file = root / "file"
+            file.touch()
+            for parent in (missing, file):
+                with self.subTest(parent=parent):
+                    output = root / f"{parent.name}-link.json"
+                    output.symlink_to(parent / "report.json")
+                    self.assertRegex(
+                        rejected(self, [*RANDOM_ARGS, "--output", str(output)]),
+                        rf"--output directory .*: .*{parent.name}\n",
+                    )
+
     def test_output_must_not_touch_the_bundle(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -203,6 +218,27 @@ class TestFormatSummary(unittest.TestCase):
 
 
 class TestMain(unittest.TestCase):
+    def test_rejects_a_directory_output_before_play(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "report"
+            target.mkdir()
+            link = root / "report-link"
+            link.symlink_to(target, target_is_directory=True)
+            for output in (target, link):
+                with self.subTest(output=output):
+                    with (
+                        patch(
+                            "artifact_pipeline.strength_ladder.run_ladder",
+                            side_effect=AssertionError("Ladder started unexpectedly"),
+                        ),
+                        redirect_stderr(io.StringIO()) as error,
+                        self.assertRaises(SystemExit) as exit_status,
+                    ):
+                        run_cli([*RANDOM_ARGS, "--pairs", "1", "--output", str(output)])
+                    self.assertEqual(exit_status.exception.code, 2)
+                    self.assertRegex(error.getvalue(), "--output must name a file")
+
     @staticmethod
     def bundle_ladder():
         """Run the CLI twice on a fixture bundle, with and without workers."""
@@ -479,8 +515,19 @@ class TestMain(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             output = root / "report.json"
-            output.mkdir()
-            with self.assertRaises(OSError):
+
+            def finish_match(*args, **kwargs):
+                results = run_ladder(*args, **kwargs)
+                output.mkdir()
+                return results
+
+            with (
+                patch(
+                    "artifact_pipeline.strength_ladder.run_ladder",
+                    side_effect=finish_match,
+                ),
+                self.assertRaises(IsADirectoryError),
+            ):
                 run_cli([*RANDOM_ARGS, "--pairs", "1", "--output", str(output)])
             self.assertEqual(list(root.iterdir()), [output])
 
