@@ -72,6 +72,13 @@ default skill for documentation and Python backend work.
     replace this gate. If review is unavailable or incomplete, report that
     status without claiming readiness. See `AGENTS.md`, "Pull Request Readiness".
 
+For pegging-policy shard publication changes, verify the pinned ZIP itself,
+the index inside it, and every indexed gzip digest. The release uses the ZIP
+as a single asset because the shard count exceeds GitHub's per-release limit.
+Test interruptions around draft creation, upload, digest verification and the
+notes update. Check that prior links stay valid and a fresh approved dispatch
+recovers with either the same pins or new ones.
+
 ## Skill Authoring Rules
 
 Future skills should be written in plain, model-agnostic Markdown. Each skill
@@ -266,7 +273,9 @@ and related automated acceptance coverage before the new code depends on it.
 
 Every code change should run at least one acceptance-style README command from
 the smoke tests or usage examples, ideally through automation, with a quick
-human sanity check of the resulting output. For Python or core dependency
+human sanity check of the resulting output. `test_legacy_golden_outputs.py`
+automates most of the README smoke list for the legacy simulator (see its
+docstring for the omissions) and runs in the default unittest discovery. For Python or core dependency
 upgrades, run the regression checking script
 [scratch/verify_upgrade.py](scratch/verify_upgrade.py)
 (passing the old and new Python binaries as arguments) to verify that simulated

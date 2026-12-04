@@ -23,6 +23,7 @@ from dataclasses import dataclass
 import random
 from typing import Mapping, Protocol, Sequence
 
+from artifact_pipeline.ladder_locks import MATCH_LOCKS
 from artifact_pipeline.pegging import (
     DEALER,
     PONE,
@@ -110,8 +111,9 @@ def score_cards(
 ) -> int:
     """Score four physical cards with the starter, as a hand or as the crib."""
     # Delay opening the legacy simulator's cache until scoring needs the adapter.
-    # pylint: disable-next=import-outside-toplevel
-    from artifact_pipeline.adapter import Card, score_hand_and_starter
+    with MATCH_LOCKS.fork_start:
+        # pylint: disable-next=import-outside-toplevel
+        from artifact_pipeline.adapter import Card, score_hand_and_starter
 
     return int(
         score_hand_and_starter(

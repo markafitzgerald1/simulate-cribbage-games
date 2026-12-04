@@ -37,6 +37,7 @@ import platform
 import random
 import re
 import secrets
+from stat import S_ISDIR
 from typing import Any, Mapping, Sequence
 
 # cspell:words fstat O_WRONLY O_CREAT O_RDONLY
@@ -122,10 +123,16 @@ def _validate(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
     if args.output:
         if os.open not in os.supports_dir_fd:
             parser.error("--output needs directory descriptor support")
-        if not args.output.parent.is_dir():
-            parser.error(f"--output directory does not exist: {args.output.parent}")
-        args.output = args.output.resolve()
-        args.output_directory_stat = args.output.parent.stat(follow_symlinks=False)
+        try:
+            args.output = args.output.resolve()
+            directory = args.output.parent.stat(follow_symlinks=False)
+        except OSError as error:
+            parser.error(f"--output directory cannot be accessed: {error.filename}")
+        if not S_ISDIR(directory.st_mode):
+            parser.error(f"--output directory is not a directory: {args.output.parent}")
+        if args.output.is_dir():
+            parser.error(f"--output must name a file: {args.output} is a directory")
+        args.output_directory_stat = directory
         if args.policy_manifest and _aliases_bundle(args.output, args.policy_manifest):
             parser.error("--output must not be, or link to, a file of the bundle")
         if args.output.exists() and any(
