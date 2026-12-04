@@ -196,7 +196,8 @@ python -m artifact_pipeline.strength_ladder \
 ```
 
 Set `<bundle>` to the extracted `fixed-play-policy-inputs` artifact while
-it is available. GitHub Actions expires it on February 23, 2027.
+it is available. GitHub Actions expires it on February 23, 2027. Retain a
+local copy or follow the source rebuild below to replay the runs later.
 [Bundle run](https://github.com/markafitzgerald1/simulate-cribbage-games/actions/runs/45528665715)
 
 The bundle was assembled from `generate-cfr-inputs.yml` run 45322543914.
@@ -223,9 +224,8 @@ record these digests:
 | play table, June | `7420b1804f64a32a73edb2fcc7fe9f53fe427510755c8b2b3723142e503cca5c` |
 
 The pegging ladder was recorded at commit b10875a and the cross table at commit
-d01923a, both on Python 3.14.10. Later commits change only input checks and
-tests: the cross-table command above with `--pairs 300` gave identical match
-statistics and provenance at d01923a and at 06cf7ea, whose code is this page's.
+d01923a, both on Python 3.14.10. The cross-table command above with `--pairs 300`
+gave identical match statistics and provenance at d01923a and 06cf7ea.
 Workers change nothing but the time taken. They are forked, so more than one
 needs a platform with the fork start method. On an 8-core Apple M2 laptop the
 recorded pegging ladder (300,000 games) took 2 minutes 56 seconds, about a
@@ -269,5 +269,5 @@ python -m artifact_pipeline.bundle_fixed_play_inputs \
 ```
 
 Check that the printed `policy_manifest_sha256` equals the `policy.json`
-digest in the table. Use the rebuilt directory as `<bundle>` in the replay
+digest in the table. Use the rebuilt directory as `<bundle>` in either replay
 command, running it from the ladder checkout with the same manifest pin.

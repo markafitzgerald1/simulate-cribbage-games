@@ -363,8 +363,15 @@ def _decisions(match: Mapping[str, Any]) -> str:
     )
 
 
-def _markdown_name(name: str) -> str:
-    return re.sub(r"([\\`*_\[\]<>|~&])", r"\\\1", " ".join(name.splitlines()))
+def _markdown_name(name: str, *, table_cell: bool = False) -> str:
+    name = " ".join(name.splitlines())
+    if re.search(r":[a-zA-Z0-9_+-]+:", name):
+        # A bare link can absorb a code span around just the shortcode.
+        fence = "`" * (max(map(len, re.findall(r"`+", name)), default=0) + 1)
+        if table_cell:
+            name = name.replace("|", r"\|")
+        return f"{fence} {name} {fence}"
+    return re.sub(r"([\\`*_\[\]<>|~&])", r"\\\1", name)
 
 
 def format_summary(report: Mapping[str, Any]) -> str:
@@ -395,8 +402,10 @@ def format_summary(report: Mapping[str, Any]) -> str:
                 continue
             win, outcomes = match["win_rate"], match["pair_outcomes"]
             margin = match["point_margin"]
+            upper = _markdown_name(names[high], table_cell=True)
+            lower = _markdown_name(names[low], table_cell=True)
             lines.append(
-                f"| {_markdown_name(names[high])} vs {_markdown_name(names[low])} "
+                f"| {upper} vs {lower} "
                 f"| {_plus_minus(win['mu'], win['se'], 100)} "
                 f"| {_plus_minus(match['elo'], match['elo_se'])} "
                 f"| {outcomes['both_won']:,} / {outcomes['split']:,} "

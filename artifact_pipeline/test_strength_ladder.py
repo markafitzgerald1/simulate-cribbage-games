@@ -762,7 +762,8 @@ class TestTablePlayers(unittest.TestCase):
 
     def test_player_names_are_literal_in_markdown_and_unchanged_in_json(self):
         output = self.root / "ladder.json"
-        lower, upper = "hand\\\n*test*", "June|old"
+        lower = "hand\\\n*test*"
+        upper = r"June\|old ``https://example.com/:smile::+1::smiley_cat:``"
         _, printed = run_cli(
             [
                 *self.table_args(lower, "heuristic"),
@@ -777,9 +778,13 @@ class TestTablePlayers(unittest.TestCase):
         )
         lines = printed.splitlines()
         self.assertEqual(len(lines), 5)
-        self.assertTrue(r"for hand\\ \*test\*, June\|old." in lines[0], printed)
+        paragraph_name = f"``` {upper} ```"
+        cell_name = (
+            r"``` June\\|old ``https://example.com/:smile::+1::smiley_cat:`` ```"
+        )
+        self.assertTrue(rf"for hand\\ \*test\*, {paragraph_name}." in lines[0], printed)
         self.assertTrue(
-            lines[4].startswith(r"| June\|old vs hand\\ \*test\* |"), printed
+            lines[4].startswith(rf"| {cell_name} vs hand\\ \*test\* |"), printed
         )
         report = json.loads(output.read_text(encoding="utf-8"))
         self.assertEqual([rung["name"] for rung in report["rungs"]], [lower, upper])
