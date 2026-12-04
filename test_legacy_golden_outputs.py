@@ -6,7 +6,13 @@
 
 Each case executes ``simulate_cribbage_games.py`` in a fresh temporary working
 directory with an empty tally shelf, ``PYTHONHASHSEED=0``, and a fixed
-``random.seed(12345)`` wrapper matching ``scratch/verify_upgrade.py``.
+``random.seed(12345)`` wrapper matching ``scratch/verify_upgrade.py``. A case
+with ``GOLDEN_SETUP`` commands runs them first, seeded the same way, in the
+same directory; only the case's own output is compared.
+
+Case F uses simulation-based discard and play with incomplete-game estimates.
+It tallies 2,000 games first so some lookups hit. The golden records misses
+and game-point statistics. A separate check asserts the estimated win rates.
 
 These golden files record what the legacy simulator does now, not what it should
 do. They exist to catch unintended changes, and they are not evidence that
@@ -20,12 +26,13 @@ Known recorded defects:
 - #267: in the second, fourth and later hands (where the players have swapped
   roles), simulation-based play, simulation-based discard and the
   play coach pass the nested simulation the scores in the game's original
-  seat order instead of the current hand's pone-dealer order. Cases B, C and
-  E reach an odd hand and record this.
+  seat order instead of the current hand's pone-dealer order. Cases B, C,
+  E and F reach an odd hand and record this.
 - #268: nested simulation-based play starts from the live score and then
   replays the starter and earlier pegging, so heels and earlier pegging
   points count twice. Case B shows the heels case; the pegging replay also
-  appears in case D's play run, case E and readme_552.
+  appears in case D's play run, case E and readme_552. Case F also uses
+  simulation-based play.
 
 README smoke-test coverage. Case names carry the README line number each
 command had when the suite was written (2026-11-26):
@@ -35,25 +42,30 @@ command had when the suite was written (2026-11-26):
   match the default-worker cases readme_532 and readme_547a and say nothing
   about multi-process behavior. Commands with ``--infinite-game-count`` run a
   small finite count.
-- Not covered: the multi-hand command combining dynamic discard, dynamic play
-  and incomplete-game estimates (about 11.5 s even at minimal counts; cases B
-  and C exercise dynamic play and discard separately, without estimates), and
-  the two interactive play-against commands. Case E covers the interactive
-  play coach instead: first pone's plays come from a scripted card cycle, and
-  the game reaches an odd hand near 121.
+- Not covered: the two interactive play-against commands. Case E covers the
+  interactive play coach instead: first pone's plays come from a scripted card
+  cycle, and the game reaches an odd hand near 121.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import difflib
+import fcntl
+from multiprocessing import synchronize
 import os
 from pathlib import Path
 import re
+import select
 import shelve
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
+import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -520,6 +532,25 @@ GOLDEN_CASES: dict[str, list[str]] = {
         "--initial-dealer-score",
         "100",
     ],
+    "case_f_multi_hand_sim_estimates": (
+        "--process-count 1 --game-count 1 --unlimited-hands-per-game "
+        "--first-pone-discard-based-on-simulations 4 --first-pone-play-based-on-simulations 10 "
+        "--first-dealer-discard-based-on-simulations 4 --first-dealer-play-based-on-simulations 10 "
+        "--estimate-first-pone-incomplete-game-wins-and-game-points "
+        "--estimate-first-dealer-incomplete-game-wins-and-game-points --hide-play-actions"
+    ).split(),
+}
+
+# The simulator tallies with one process, default strategies, zero initial
+# scores and no fixed cards.
+GOLDEN_SETUP: dict[str, list[list[str]]] = {
+    "case_f_multi_hand_sim_estimates": [
+        (
+            "--process-count 1 --game-count 2000 --unlimited-hands-per-game "
+            "--tally-start-of-hand-position-results "
+            "--hide-first-pone-hands --hide-first-dealer-hands --hide-play-actions"
+        ).split(),
+    ],
 }
 
 # Scripted stdin for interactive cases. The simulator re-prompts until it reads
@@ -555,37 +586,117 @@ def format_golden_record(returncode: int, stdout: str, stderr: str) -> str:
     )
 
 
+def run_in_process_group(
+    command: list[str],
+    *,
+    cwd: str,
+    env: dict[str, str],
+    input_text: str | None,
+    timeout: float,
+) -> subprocess.CompletedProcess[str]:
+    """Run a command in its own POSIX session and clean it up on failure."""
+    handler = signal.getsignal(signal.SIGINT)
+    pending = []
+    defer = callable(handler) and threading.current_thread() is threading.main_thread()
+    stdin = subprocess.DEVNULL if input_text is None else subprocess.PIPE
+    with contextlib.ExitStack() as stack:
+        process = None
+        try:
+            # A terminal Ctrl-C can arrive after fork but before Popen returns.
+            if defer:
+                signal.signal(signal.SIGINT, lambda *args: pending.append(args))
+            try:
+                process = stack.enter_context(
+                    subprocess.Popen(
+                        command,
+                        cwd=cwd,
+                        env=env,
+                        encoding="utf-8",
+                        stdin=stdin,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        start_new_session=True,
+                    )
+                )
+            finally:
+                if defer:
+                    signal.signal(signal.SIGINT, handler)
+            if callable(handler):
+                for args in pending:
+                    handler(*args)
+            stdout, stderr = process.communicate(input_text, timeout=timeout)
+        except BaseException:
+            if process is not None:
+                stop_process_group(process)
+            raise
+    return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+
+def stop_process_group(process: subprocess.Popen[str]) -> None:
+    """Allow the resource tracker to unlink semaphores before forcing exit."""
+    try:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGTERM)
+        # The tracker ignores SIGTERM and holds stderr open until it cleans up.
+        with contextlib.suppress(Exception):
+            process.communicate(timeout=2)
+    finally:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        except PermissionError:
+            # macOS can still find the group after its last process has exited.
+            if process.poll() is None:
+                raise
+        process.wait()
+
+
+def run_seeded_simulator(
+    args: list[str], cwd: str, input_text: str | None, label: str
+) -> subprocess.CompletedProcess[str]:
+    """Run the simulator once with the fixed seed in ``cwd``."""
+    env = os.environ.copy()
+    env["PYTHONHASHSEED"] = "0"
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONUTF8"] = "1"
+    code = SEED_PREFIX.format(script_path=repr(str(SIMULATOR_SCRIPT)), args=repr(args))
+    try:
+        return run_in_process_group(
+            [sys.executable, "-c", code],
+            cwd=cwd,
+            env=env,
+            input_text=input_text,
+            timeout=CASE_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        raise AssertionError(
+            f"{label} timed out after {CASE_TIMEOUT_SECONDS} s"
+        ) from None
+
+
 def run_simulator_case(case_name: str) -> tuple[int, str]:
-    """Run ``simulate_cribbage_games.py`` in an isolated seeded temp directory."""
+    """Run the seeded setup and case in one directory, recording only the case."""
     with tempfile.TemporaryDirectory(prefix="legacy_golden_") as temp_dir:
         shelf_path = os.path.join(temp_dir, TALLY_SHELF_NAME)
         with shelve.open(shelf_path, flag="c"):
             pass
 
-        env = os.environ.copy()
-        env["PYTHONHASHSEED"] = "0"
-        env["PYTHONIOENCODING"] = "utf-8"
-        env["PYTHONUTF8"] = "1"
-        code = SEED_PREFIX.format(
-            script_path=repr(str(SIMULATOR_SCRIPT)), args=repr(GOLDEN_CASES[case_name])
+        for step, setup_args in enumerate(GOLDEN_SETUP.get(case_name, []), 1):
+            label = f"Setup step {step} of golden case {case_name}"
+            setup = run_seeded_simulator(setup_args, temp_dir, None, label)
+            if setup.returncode != 0:
+                raise AssertionError(
+                    f"{label} exited with {setup.returncode}:\n"
+                    f"{format_golden_record(setup.returncode, setup.stdout, setup.stderr)}"
+                )
+
+        result = run_seeded_simulator(
+            GOLDEN_CASES[case_name],
+            temp_dir,
+            GOLDEN_STDIN.get(case_name),
+            f"Golden case {case_name}",
         )
-        scripted_input = GOLDEN_STDIN.get(case_name)
-        try:
-            result = subprocess.run(
-                [sys.executable, "-c", code],
-                cwd=temp_dir,
-                env=env,
-                encoding="utf-8",
-                input=scripted_input,
-                stdin=subprocess.DEVNULL if scripted_input is None else None,
-                capture_output=True,
-                check=False,
-                timeout=CASE_TIMEOUT_SECONDS,
-            )
-        except subprocess.TimeoutExpired:
-            raise AssertionError(
-                f"Golden case {case_name} timed out after {CASE_TIMEOUT_SECONDS} s"
-            ) from None
         return (
             result.returncode,
             format_golden_record(result.returncode, result.stdout, result.stderr),
@@ -726,6 +837,37 @@ class TestSeatFlipAndKnownIssueGoldenOutputs(unittest.TestCase):
     def test_case_e_multi_hand_coach_play(self) -> None:
         assert_case_matches_golden(self, "case_e_multi_hand_coach_play")
 
+    def test_case_f_multi_hand_sim_estimates(self) -> None:
+        assert_case_matches_golden(self, "case_f_multi_hand_sim_estimates")
+
+    def test_incomplete_game_win_rates_in_discard_and_play_statistics(self) -> None:
+        # Each key is the next-hand score from the seeded one-hand scenario.
+        cases = {
+            "11[D]-23": "--first-pone-kept-cards TS,6S,4C,AD --select-each-post-initial-play",
+            "15[D]-22": "--first-pone-dealt-cards AC,2D,3H,4S,5C,6D --first-pone-select-each-possible-kept-hand",
+        }
+        tally = SimpleNamespace(
+            first_pone_wins=1,
+            first_dealer_wins=3,
+            first_pone_game_points=2,
+            first_dealer_game_points=6,
+        )
+        flags = (
+            "--process-count 1 --game-count 1 --hide-play-actions "
+            "--estimate-first-pone-incomplete-game-wins-and-game-points"
+        )
+        for score, selection in cases.items():
+            with self.subTest(score=score), tempfile.TemporaryDirectory() as cwd:
+                with shelve.open(str(Path(cwd, TALLY_SHELF_NAME))) as shelf:
+                    shelf[score] = tally
+                result = run_seeded_simulator(
+                    flags.split() + selection.split(), cwd, None, selection
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for player, rate in (("Pone", "25000"), ("Dealer", "75000")):
+                    pattern = rf"First {player} +Game  wins  : +\+0\.{rate}\b"
+                    self.assertRegex(result.stdout, pattern)
+
 
 def regenerate_golden_outputs(case_names: list[str]) -> None:
     """Regenerate the explicitly selected cases after all runs succeed."""
@@ -764,30 +906,196 @@ class TestGoldenHarness(unittest.TestCase):
         )
 
     def test_timeout_names_the_case(self) -> None:
-        with patch.object(
-            subprocess, "run", side_effect=subprocess.TimeoutExpired("python", 120)
+        with patch(
+            f"{__name__}.run_in_process_group",
+            side_effect=subprocess.TimeoutExpired("python", 120),
         ) as run:
             with self.assertRaisesRegex(
-                AssertionError, "readme_526_basic_hands timed out after 120 s"
+                AssertionError,
+                "Golden case readme_526_basic_hands timed out after 120 s",
             ):
                 run_simulator_case("readme_526_basic_hands")
         options = run.call_args.kwargs
         self.assertEqual(options["timeout"], 120)
-        self.assertEqual(options["encoding"], "utf-8")
-        self.assertEqual(options["stdin"], subprocess.DEVNULL)
+        self.assertIsNone(options["input_text"])
+        self.assertEqual(options["env"]["PYTHONHASHSEED"], "0")
         self.assertEqual(options["env"]["PYTHONIOENCODING"], "utf-8")
         self.assertEqual(options["env"]["PYTHONUTF8"], "1")
 
     def test_interactive_case_receives_scripted_stdin(self) -> None:
-        with patch.object(
-            subprocess, "run", side_effect=subprocess.TimeoutExpired("python", 120)
+        with patch(
+            f"{__name__}.run_in_process_group",
+            side_effect=subprocess.TimeoutExpired("python", 120),
         ) as run:
             with self.assertRaises(AssertionError):
                 run_simulator_case("case_e_multi_hand_coach_play")
-        options = run.call_args.kwargs
-        self.assertIsNone(options["stdin"])
-        self.assertTrue(options["input"].startswith("AC\nAD\nAH\nAS\n2C\n"))
-        self.assertEqual(options["input"].count("\n"), 52 * 400)
+        scripted_input = run.call_args.kwargs["input_text"]
+        self.assertTrue(scripted_input.startswith("AC\nAD\nAH\nAS\n2C\n"))
+        self.assertEqual(scripted_input.count("\n"), 52 * 400)
+
+    def test_process_group_runner_feeds_stdin(self) -> None:
+        command = [sys.executable, "-c", "import sys; print(repr(sys.stdin.read()))"]
+        for input_text, stdin, expected in (
+            ("typed\n", subprocess.PIPE, "'typed\\n'\n"),
+            (None, subprocess.DEVNULL, "''\n"),
+        ):
+            with (
+                self.subTest(input_text=input_text),
+                patch.object(subprocess, "Popen", wraps=subprocess.Popen) as popen,
+            ):
+                result = run_in_process_group(
+                    command,
+                    cwd=str(REPO_ROOT),
+                    env=os.environ.copy(),
+                    input_text=input_text,
+                    timeout=30,
+                )
+                self.assertEqual((result.returncode, result.stdout), (0, expected))
+                # An inherited empty stdin reads like DEVNULL, so check the argument.
+                self.assertEqual(popen.call_args.kwargs["stdin"], stdin)
+
+    def fail_after_child_reports_ready(
+        self, code: str, cwd: str, error: BaseException
+    ) -> tuple[subprocess.Popen[str], str]:
+        communicate = subprocess.Popen.communicate
+        observations: list[tuple[subprocess.Popen[str], str]] = []
+
+        def fail_once(process, input_text=None, *, timeout):
+            if observations:
+                return communicate(process, input_text, timeout=timeout)
+            self.assertTrue(select.select([process.stdout], [], [], timeout)[0])
+            observations.append((process, process.stdout.readline().strip()))
+            if isinstance(error, subprocess.TimeoutExpired):
+                return communicate(process, input_text, timeout=0.1)
+            raise error
+
+        with (
+            patch.object(subprocess.Popen, "communicate", fail_once),
+            patch.object(
+                subprocess.Popen,
+                "wait",
+                autospec=True,
+                side_effect=subprocess.Popen.wait,
+            ) as wait,
+            self.assertRaises(type(error)),
+        ):
+            run_in_process_group(
+                [sys.executable, "-c", code],
+                cwd=cwd,
+                env=os.environ.copy(),
+                input_text=None,
+                timeout=50,
+            )
+        child, ready = observations[0]
+        # On Ctrl-C the context manager only calls wait with a timeout.
+        wait.assert_any_call(child)
+        return child, ready
+
+    def test_failure_kills_the_whole_process_group(self) -> None:
+        # Hold the lock until death and force the SIGKILL fallback.
+        grandchild = """import fcntl, pathlib, signal, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+with open('alive.lock', 'w') as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    print('ready', flush=True)
+    time.sleep(60)
+    pathlib.Path('exited').touch()
+"""
+        parent = (
+            "import subprocess, sys, time; "
+            f"subprocess.Popen([sys.executable, '-c', {grandchild!r}]); time.sleep(60)"
+        )
+        for error in (
+            subprocess.TimeoutExpired("child", 0),
+            KeyboardInterrupt(),
+            RuntimeError(),
+        ):
+            with self.subTest(error=error), tempfile.TemporaryDirectory() as cwd:
+                child, ready = self.fail_after_child_reports_ready(parent, cwd, error)
+                self.assertEqual(ready, "ready")
+                with open(Path(cwd, "alive.lock"), encoding="utf-8") as lock:
+                    deadline = time.monotonic() + 10
+                    while True:
+                        try:
+                            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                            break
+                        except BlockingIOError:
+                            if time.monotonic() >= deadline:
+                                os.killpg(child.pid, signal.SIGKILL)
+                                self.fail("grandchild survived")
+                            time.sleep(0.05)
+                self.assertFalse(
+                    Path(cwd, "exited").exists(), "grandchild was not killed"
+                )
+                self.assertLess(child.returncode, 0)
+
+    def test_interrupt_during_launch_reaps_the_child(self) -> None:
+        popen = subprocess.Popen
+        launched: list[subprocess.Popen[str]] = []
+        with contextlib.ExitStack() as cleanup:
+
+            def interrupt_after_spawn(*args, **kwargs):
+                child = cleanup.enter_context(popen(*args, **kwargs))
+                launched.append(child)
+                cleanup.callback(child.kill)
+                signal.raise_signal(signal.SIGINT)
+                return child
+
+            with (
+                patch.object(subprocess, "Popen", side_effect=interrupt_after_spawn),
+                self.assertRaises(KeyboardInterrupt),
+            ):
+                run_in_process_group(
+                    [sys.executable, "-c", "import time; time.sleep(60)"],
+                    cwd=str(REPO_ROOT),
+                    env=os.environ.copy(),
+                    input_text=None,
+                    timeout=30,
+                )
+            self.assertIsNotNone(launched[0].returncode)
+
+    def test_timeout_unlinks_a_tracked_semaphore(self) -> None:
+        code = (
+            "from multiprocessing import get_context; import time; "
+            "lock = get_context('spawn').Lock(); "
+            "print(lock._semlock.name, flush=True); time.sleep(60)"
+        )
+        _, name = self.fail_after_child_reports_ready(
+            code, str(REPO_ROOT), subprocess.TimeoutExpired("child", 0)
+        )
+        self.assertTrue(name.startswith("/"))
+        with self.assertRaises(FileNotFoundError):
+            vars(synchronize)["sem_unlink"](name)
+
+    def test_setup_runs_first_in_the_case_directory(self) -> None:
+        done = subprocess.CompletedProcess([], 0, "", "")
+        with (
+            patch.dict(GOLDEN_SETUP, {"readme_526_basic_hands": [["a"], ["b"]]}),
+            patch(f"{__name__}.run_seeded_simulator", return_value=done) as run,
+        ):
+            run_simulator_case("readme_526_basic_hands")
+        self.assertEqual(
+            [call.args[0] for call in run.call_args_list],
+            [["a"], ["b"], GOLDEN_CASES["readme_526_basic_hands"]],
+        )
+        self.assertEqual(len({call.args[1] for call in run.call_args_list}), 1)
+
+    def test_failed_setup_fails_the_case_before_it_runs(self) -> None:
+        failed = subprocess.CompletedProcess([], 3, "", "shelf broke")
+        with (
+            patch.dict(GOLDEN_SETUP, {"readme_526_basic_hands": [["a"]]}),
+            patch(f"{__name__}.run_seeded_simulator", return_value=failed) as run,
+            self.assertRaisesRegex(
+                AssertionError,
+                "(?s)Setup step 1 of golden case readme_526_basic_hands"
+                " exited with 3.*shelf broke",
+            ),
+        ):
+            run_simulator_case("readme_526_basic_hands")
+        run.assert_called_once()
+
+    def test_every_setup_belongs_to_a_case(self) -> None:
+        self.assertLessEqual(set(GOLDEN_SETUP), set(GOLDEN_CASES))
 
     def test_regeneration_rejects_unknown_case_before_running(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
