@@ -420,7 +420,8 @@ it. A manual dispatch from main with `replace_release` publishes a snapshot
 under `expected-play-points-snapshot-<id>`. Read the JSON release body at
 `expected-play-points-current` once, then fetch all files from its `tag` and
 verify their digests in `assets`. The trainer's current updater still reads
-the legacy `expected-play-points` downloads. Snapshot notes state the gate
+the legacy `expected-play-points` downloads. New release tags use the current
+tip of main. Snapshot notes record the generation commit and state the gate
 outcome, the measured policy and
 the trained-minus-heuristic advantages per seat and for both seats. The bounded
 pull-request run stays in report mode and writes the same summary, so every

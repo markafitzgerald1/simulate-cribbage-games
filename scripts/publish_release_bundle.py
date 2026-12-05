@@ -42,13 +42,15 @@ class GitHub:
     def tagged(self, tag):
         return self.request(f"{self.releases}/tags/{tag}", missing=True)
 
-    def create(self, tag, commit, body, *, draft):
+    def create(self, tag, body, *, draft):
         fields = dict(tag_name=tag, body=body, draft=draft, prerelease=True)
-        fields["target_commitish"] = commit  # codespell:ignore commitish
+        fields["target_commitish"] = "main"
         fields["make_latest"] = "false"
         return self.request(self.releases, "POST", fields=fields)
 
     def edit(self, release, **fields):
+        # A historical target can require workflow permissions after main moves.
+        fields["target_commitish"] = "main"
         return self.request(f"{self.releases}/{release['id']}", "PATCH", fields=fields)
 
     def upload(self, release, path):
@@ -106,7 +108,8 @@ def publish(api, channel, commit, notes, paths, bindings=()):
     # A failed attempt may leave an incomplete draft. Each attempt stages
     # under a fresh tag so a starter asset can never block a retry.
     tag = f"{channel}-snapshot-{uuid4().hex}"
-    draft = api.create(tag, commit, notes, draft=True)
+    notes = f"{notes.rstrip()}\n\nGenerated from commit `{commit}`.\n"
+    draft = api.create(tag, notes, draft=True)
     for path in paths:
         api.upload(draft, path)
     draft = api.request(f"{api.releases}/{draft['id']}")
@@ -116,7 +119,7 @@ def publish(api, channel, commit, notes, paths, bindings=()):
 
     body = json.dumps({"tag": tag, "assets": expected}, sort_keys=True)
     if pointer is None:
-        api.create(pointer_tag, commit, body, draft=False)
+        api.create(pointer_tag, body, draft=False)
     else:
         api.edit(pointer, body=body, prerelease=True, make_latest="false")
     confirmed = api.tagged(pointer_tag)

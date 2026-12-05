@@ -27,6 +27,7 @@ class OfflineAPI:
         self.calls = []
         self.fault = (0, False)
         self.corrupt = None
+        self.stale_targets = set()
 
     def open(self, request, *, timeout):
         # Inspect the real urllib request before its body is sent.
@@ -75,6 +76,7 @@ class OfflineAPI:
             if self.corrupt == "upload":
                 asset["digest"] = None
         elif method == "POST":
+            self.check_target(request, fields.get("target_commitish"))
             tag = fields["tag_name"]
             assert tag not in self.releases
             upload = f"https://uploads.github.com/releases/{tag}/assets{{?name,label}}"
@@ -83,6 +85,9 @@ class OfflineAPI:
             )
         elif method == "PATCH":
             result = self.releases[key]
+            self.check_target(
+                request, fields.get("target_commitish", result.get("target_commitish"))
+            )
             if self.corrupt != "pointer" or key != "play-current":
                 result.update(fields)
             if self.corrupt == "publish" and "draft" in fields:
@@ -108,6 +113,13 @@ class OfflineAPI:
         if self.fault == (len(self.calls), True):
             raise KeyboardInterrupt()
         return BytesIO(json.dumps(result).encode() if result is not None else b"")
+
+    def check_target(self, request, target):
+        # Model the release API's workflow-file check with the Actions token.
+        if target in self.stale_targets:
+            raise HTTPError(
+                request.full_url, 404, "workflow permission needed", {}, None
+            )
 
 
 class TestPublication(unittest.TestCase):
@@ -238,6 +250,18 @@ class TestPublication(unittest.TestCase):
             self.publish(api, b"new")
         self.assertIsNotNone(self.current(api))
 
+    def test_publish_after_main_changes_workflow_files(self):
+        api = OfflineAPI()
+        api.stale_targets.add("commit")
+        first = self.publish(api, b"old")
+        self.assertEqual(self.current(api), first)
+        # An existing pointer can have a historical target after main changes.
+        api.releases["play-current"]["target_commitish"] = "previous-commit"
+        api.stale_targets.add("previous-commit")
+        second = self.publish(api, b"new")
+        self.assertEqual(self.current(api), second)
+        self.assertNotEqual(first, second)
+
     def test_release_notes_and_flags(self):
         api = OfflineAPI()
         first = self.publish(api, b"old")
@@ -249,8 +273,8 @@ class TestPublication(unittest.TestCase):
         second = self.publish(api, b"new")
         for tag in (first, second):
             snapshot = api.releases[tag]
-            self.assertEqual(snapshot["body"], NOTES)
-            self.assertEqual(snapshot["target_commitish"], "commit")
+            self.assertTrue(snapshot["body"].startswith(NOTES))
+            self.assertEqual(snapshot["target_commitish"], "main")
             self.assertIs(snapshot["prerelease"], True)
             self.assertEqual(snapshot["make_latest"], "false")
         self.assertIs(pointer["prerelease"], True)
@@ -328,7 +352,9 @@ class TestPublication(unittest.TestCase):
                 )
         tag = output.getvalue().strip()
         self.assertEqual(self.current(api), tag)
-        self.assertEqual(api.releases[tag]["body"], NOTES)
+        self.assertEqual(
+            api.releases[tag]["body"], f"{NOTES}\nGenerated from commit `commit`.\n"
+        )
 
     def test_invalid_binding_metadata_reports_the_companion_and_field(self):
         for metadata in ([], {"means_sha256": None}, {"means_sha256": 42}):
