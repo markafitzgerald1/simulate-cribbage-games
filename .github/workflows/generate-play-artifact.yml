@@ -16,12 +16,11 @@ on:
       - .python-version
       - scripts/run_fixed_play_smoke.py
       - .github/workflows/generate-play-artifact.yml
-  # No schedule: the release holds the fixed CFR policy's table, which
-  # publish-fixed-play.yml attaches, and a weekly run would replace it.
+  # No schedule. Publishing a snapshot requires a manual dispatch.
   workflow_dispatch:
     inputs:
       replace_release:
-        description: Replace the released table with this run's
+        description: Publish this run's play snapshot and advance its pointer
         type: boolean
         default: false
 
@@ -192,72 +191,55 @@ jobs:
       contents: write
 
     steps:
+      - name: Require main exactly
+        run: '[[ "$GITHUB_REF" == "refs/heads/main" ]]'
+      - name: Check out publisher
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up publisher Python
+        uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+
+      # Keep files from the generation job out of the publisher's code paths.
       - name: Download full table
         uses: actions/download-artifact@v8
         with:
           name: expected-play-points
+          path: candidate
 
       - name: Download lean client table
         uses: actions/download-artifact@v8
         with:
           name: expected-play-points-client
+          path: candidate
 
       - name: Download uncertainty sidecar
         uses: actions/download-artifact@v8
         with:
           name: expected-play-points-uncertainty
+          path: candidate
 
       - name: Download opening lines
         uses: actions/download-artifact@v8
         with:
           name: expected-play-points-lines
+          path: candidate
 
       - name: Download promotion gate summary
         uses: actions/download-artifact@v8
         with:
           name: expected-play-points-gate
+          path: candidate
 
-      - name: Capture build timestamp
-        id: build_timestamp
-        run: echo "now=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
-
-      - name: Capture promotion gate summary
-        id: gate_summary
-        run: |
-          {
-            echo "text<<GATE_SUMMARY_EOF"
-            cat expected_play_points.gate.md
-            echo "GATE_SUMMARY_EOF"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Publish rolling release
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: expected-play-points
-          name: "Latest Expected Play Points Table"
-          body: |
-            This release contains the latest rank-only expected pegging table.
-
-            **Last generated (UTC):** ${{ steps.build_timestamp.outputs.now }}
-
-            ${{ steps.gate_summary.outputs.text }}
-
-            - `expected_play_points.json`: paired sampling statistics and
-              point-type details.
-            - `expected_play_points.client.json`: lean table consumed by the
-              browser.
-            - `expected_play_points.uncertainty.json`: reported marginal
-              uncertainty sidecar for the client means (see
-              `docs/uncertainty-sidecars.md`).
-            - `expected_play_points.lines.json`: observed first-exchange lines
-              paired with the client means (see `docs/pegging-lines.md`).
-
-            Triggered by: ${{ github.event_name }} on commit ${{ github.sha }}.
-          files: |
-            expected_play_points.json
-            expected_play_points.client.json
-            expected_play_points.uncertainty.json
-            expected_play_points.lines.json
-          make_latest: false
+      - name: Publish play snapshot
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -I scripts/publish_release_bundle.py expected-play-points candidate/expected_play_points.gate.md \
+            candidate/expected_play_points.json candidate/expected_play_points.client.json \
+            candidate/expected_play_points.uncertainty.json candidate/expected_play_points.lines.json \
+            --bind expected_play_points.uncertainty.json source_full_sha256 expected_play_points.json \
+            --bind expected_play_points.uncertainty.json means_sha256 expected_play_points.client.json \
+            --bind expected_play_points.lines.json means_sha256 expected_play_points.client.json

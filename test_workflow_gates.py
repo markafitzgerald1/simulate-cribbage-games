@@ -395,6 +395,72 @@ class TestPlayReleaseWorkflow(unittest.TestCase):
     def command(self, name: str) -> list[str]:
         return shlex.split(self.generate[name]["run"].replace("\\\n", ""))
 
+    def test_release_uses_one_bundle_publisher(self) -> None:
+        actions = [step.get("uses", "") for step in self.release.values()]
+        self.assertFalse(any("release" in action for action in actions))
+        publish = self.release["Publish play snapshot"]
+        self.assertEqual(publish["env"], {"GH_TOKEN": "${{ github.token }}"})
+        command = publish["run"].replace("\\\n", "").strip()
+        self.assertEqual(len(command.splitlines()), 1)
+        self.assertEqual(
+            shlex.split(command, comments=True),
+            [
+                "python",
+                "-I",
+                "scripts/publish_release_bundle.py",
+                "expected-play-points",
+                "candidate/expected_play_points.gate.md",
+                "candidate/expected_play_points.json",
+                "candidate/expected_play_points.client.json",
+                "candidate/expected_play_points.uncertainty.json",
+                "candidate/expected_play_points.lines.json",
+                "--bind",
+                "expected_play_points.uncertainty.json",
+                "source_full_sha256",
+                "expected_play_points.json",
+                "--bind",
+                "expected_play_points.uncertainty.json",
+                "means_sha256",
+                "expected_play_points.client.json",
+                "--bind",
+                "expected_play_points.lines.json",
+                "means_sha256",
+                "expected_play_points.client.json",
+            ],
+        )
+
+    def test_release_guards_checkout_and_isolates_each_download(self) -> None:
+        self.assertEqual(next(iter(self.release)), "Require main exactly")
+        self.assertEqual(
+            self.release["Require main exactly"],
+            {
+                "name": "Require main exactly",
+                "run": '[[ "$GITHUB_REF" == "refs/heads/main" ]]',
+            },
+        )
+        self.assertEqual(
+            self.release["Check out publisher"]["with"],
+            {"persist-credentials": "false"},
+        )
+        downloads = {
+            step["with"]["name"]: step["with"]["path"]
+            for step in self.release.values()
+            if step.get("uses", "").startswith("actions/download-artifact@")
+        }
+        self.assertEqual(
+            downloads,
+            dict.fromkeys(
+                (
+                    "expected-play-points",
+                    "expected-play-points-client",
+                    "expected-play-points-uncertainty",
+                    "expected-play-points-lines",
+                    "expected-play-points-gate",
+                ),
+                "candidate",
+            ),
+        )
+
     def test_v3_replaces_the_released_table_only_on_request(self) -> None:
         # Catches a schedule that would replace the fixed CFR policy's table,
         # or a manual run that replaces it without asking for that.
@@ -452,11 +518,6 @@ class TestPlayReleaseWorkflow(unittest.TestCase):
         self.assertEqual(
             self.release["Download promotion gate summary"]["with"]["name"],
             self.generate["Upload promotion gate summary"]["with"]["name"],
-        )
-        body = self.release["Publish rolling release"]["with"]["body"]
-        self.assertTrue("${{ steps.gate_summary.outputs.text }}" in body)
-        self.assertEqual(
-            self.release["Capture promotion gate summary"]["id"], "gate_summary"
         )
 
 

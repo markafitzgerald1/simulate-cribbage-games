@@ -673,7 +673,15 @@ actual selections in the final frozen-policy measurement simulations. Dealer
 delta means condition on the opponent lead, including every response; modal
 response frequency uses that lead's count. Retain thin cells with counts and
 null mean/SE, and hash exact client means bytes. Published rounded SEs are not
-checkpoint moments. Keep the companion in the same release publication call.
+checkpoint moments. Keep the companion in the same release snapshot.
+For play generation, verify exact draft and published inventories before
+advancing the channel pointer. Serialize writers and retain prior snapshots
+so readers can finish fetching the release they resolved.
+Extract generated artifacts into a dedicated data directory and run the
+checked-out publisher in isolated Python when the release job has a write token.
+Resolve release write targets through the live main branch. The Actions token
+cannot target historical workflow files that differ from the default branch.
+Record the generation commit in the snapshot notes.
 
 `generate_play_table.py` uses the analytical `E(h +/- c)` solution as its
 initial discard policy, trains a rank-only hidden-information pegging policy by

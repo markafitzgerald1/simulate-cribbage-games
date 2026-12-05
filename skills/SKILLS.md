@@ -205,7 +205,12 @@ cells with counts and null conditional moments. Dealer means include all
 responses to the opponent lead; modal frequency uses that lead's count. Observe
 actual policy selections without additional randomness, keep unrounded
 checkpoint moments, and validate exact client-byte digest pairing before use.
-Publish this companion in the same release call as its means.
+Publish this companion in the same release snapshot as its means. Inject
+failure and lost responses around every write, including the pointer update.
+Use a fresh draft after an interrupted upload leaves a starter asset.
+In offline release tests, simulate workflow-file drift during generation.
+Release writes use live main while snapshot notes preserve the generation
+commit. See `AGENTS.md`, "Artifact Pipeline And Statistical Tables".
 
 Publication rounding must normalize signed zero without altering checkpoint
 moments. Test modes where count and rank disagree, leads observed out of order,

@@ -135,4 +135,4 @@ including lead counts, modes and conditional moments.
 and client output paths. Write client means first, hash those exact on-disk
 bytes, then write the minified companion. Report minified bytes and reproducible
 gzip level-9 bytes (`mtime=0`). Publish the companion, means and uncertainty
-sidecar in a single rolling-release publication call.
+sidecar in the same verified snapshot.
