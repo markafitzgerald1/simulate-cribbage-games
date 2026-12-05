@@ -21,6 +21,7 @@ from artifact_pipeline.ladder_match import run_ladder
 from artifact_pipeline.pegging import DEALER, PONE, LegacyHeuristicPolicy
 from artifact_pipeline.six_layer_policy import SixLayerPolicy
 from artifact_pipeline.strength_ladder import (
+    _markdown_name,
     SCHEMA,
     RankDiscardRule,
     _plus_minus,
@@ -190,6 +191,16 @@ def match_summary(player, opponent, win, outcomes, decisions):
         "point_margin": stat(4.0 if win > 0.5 else -4.0, 0.5),
         "policy_decisions": decisions,
     }
+
+
+class TestMarkdownName(unittest.TestCase):
+    def test_a_plain_name_escapes_the_table_separator(self):
+        self.assertEqual(_markdown_name("June|old", table_cell=True), r"June\|old")
+
+    def test_every_shortcode_spelling_becomes_a_code_span(self):
+        for name in (":+1:", ":smiley_cat:", ":e-mail:", ":100:", ":Smile:"):
+            with self.subTest(name=name):
+                self.assertEqual(_markdown_name(name), f"` {name} `")
 
 
 class TestFormatSummary(unittest.TestCase):
