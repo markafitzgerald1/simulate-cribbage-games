@@ -160,7 +160,7 @@ jobs:
 
       - name: Validate opening lines
         run: |
-          python -c 'from pathlib import Path; from artifact_pipeline.play_lines import decode_lines; data = decode_lines(Path("expected_play_points.lines.json").read_bytes(), Path("expected_play_points.client.json").read_bytes(), version=1); import sys; sys.exit(0 if data["entries"] else "Lines carry no entries")'
+          python -c 'from pathlib import Path; import sys; from artifact_pipeline.export_uncertainty import read_json; from artifact_pipeline.play_lines import build_lines, decode_lines; means = Path("expected_play_points.client.json").read_bytes(); data = decode_lines(Path("expected_play_points.lines.json").read_bytes(), means, version=1); full = read_json(Path("expected_play_points.json").read_bytes()); expected = build_lines(full, means, version=1); sys.exit("Lines carry no entries" if not data["entries"] else 0 if data == expected else "Opening lines differ from this full measurement")'
           python -S -m artifact_pipeline.play_lines \
             --full expected_play_points.json --means expected_play_points.client.json \
             --sidecar expected_play_points.uncertainty.json \

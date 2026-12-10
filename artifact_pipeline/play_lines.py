@@ -8,7 +8,9 @@ import gzip
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
+import tempfile
 from typing import Any, Literal, Mapping, TypeGuard
 
 from artifact_pipeline.export_uncertainty import (
@@ -73,15 +75,23 @@ class OpeningLines:
     @classmethod
     def restore(cls, saved: Mapping[str, Any], total: int) -> OpeningLines:
         """Reject incomplete attribution instead of inventing prior samples."""
+        if not isinstance(saved, Mapping):
+            raise ValueError("Invalid opening lead attribution")
         result = cls()
         for lead, cell in saved.items():
             rank = SAVED_RANKS.get(lead)
-            if rank is None or not _integer(cell.get("n"), 1, MAX_SAFE_INTEGER):
+            if (
+                rank is None
+                or not isinstance(cell, Mapping)
+                or not _integer(cell.get("n"), 1, MAX_SAFE_INTEGER)
+            ):
                 raise ValueError("Invalid opening lead or count")
+            mean = cell.get("mean")
+            moment_2 = cell.get("moment_2")
+            if not _finite_number(mean) or not _finite_number(moment_2) or moment_2 < 0:
+                raise ValueError("Invalid opening lead moments")
             counts = _restore_responses(cell.get("responses"), cell["n"])
-            result.deltas[rank] = RunningStatistics(
-                cell["n"], cell["mean"], cell["moment_2"]
-            )
+            result.deltas[rank] = RunningStatistics(cell["n"], mean, moment_2)
             result.responses[rank] = counts
         if sum(stats.n for stats in result.deltas.values()) != total:
             raise ValueError("Incomplete opening lead counts")
@@ -170,6 +180,15 @@ def _integer(value: Any, lower: int, upper: int) -> TypeGuard[int]:
     )
 
 
+def _finite_number(value: Any) -> TypeGuard[int | float]:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 def _restore_responses(saved: Any, lead_count: int) -> dict[int, int]:
     if not isinstance(saved, Mapping):
         raise ValueError("Missing or invalid opening response counts")
@@ -230,15 +249,7 @@ def _validate_rows(
         if count < 2:
             if mean is not None or error is not None:
                 raise ValueError("Thin cell statistics must be null")
-        elif (
-            any(
-                isinstance(value, bool)
-                or not isinstance(value, (int, float))
-                or not math.isfinite(value)
-                for value in (mean, error)
-            )
-            or error < 0
-        ):
+        elif not _finite_number(mean) or not _finite_number(error) or error < 0:
             raise ValueError("Invalid conditional moments")
         if role_index == 0:
             if RANKS[lead] not in ranks:
@@ -355,9 +366,18 @@ def main() -> None:
     lines = build_lines(read_json(full_bytes), means_bytes, version=version)
     encoded = (json.dumps(lines, separators=(",", ":"), sort_keys=True) + "\n").encode()
     decode_lines(encoded, means_bytes, version=version)
-    # Exclusive creation protects all existing files, including input aliases.
-    with args.output.open("xb") as output:
-        output.write(encoded)
+    # Install from a completed sibling atomically without clobbering existing paths.
+    descriptor, temporary = tempfile.mkstemp(
+        prefix=".play-lines-", dir=args.output.parent
+    )
+    try:
+        # mkstemp creates private files; published bytes keep the usual mode.
+        os.fchmod(descriptor, 0o644)
+        with os.fdopen(descriptor, "wb") as output:
+            output.write(encoded)
+        os.link(temporary, args.output)
+    finally:
+        os.unlink(temporary)
     print(
         f"Play lines: {len(encoded)} minified bytes; "
         f"{len(gzip.compress(encoded, 9, mtime=0))} gzip bytes"

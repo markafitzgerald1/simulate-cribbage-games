@@ -173,9 +173,30 @@ class TestFixedPlayRelease(unittest.TestCase):
         self.assertNotEqual(rejected.returncode, 0)
         self.assertRegex(rejected.stderr, "Invalid lines contract")
         self.assertFalse(current.exists())
+        wrong_mode = json.loads(self.paths["lines"].read_bytes())
+        wrong_mode["entries"][0][1][0][4:] = [1, 1]
+        legacy.write_text(json.dumps(wrong_mode))
+        contradictory = subprocess.run(
+            command, **settings, capture_output=True, check=False
+        )
+        self.assertNotEqual(contradictory.returncode, 0)
+        self.assertRegex(contradictory.stderr, "Opening lines differ")
+        self.assertFalse(current.exists())
         legacy.write_bytes(self.paths["lines"].read_bytes())
         subprocess.run(command, **settings, check=True)
         digest = hashlib.sha256(self.paths["means"].read_bytes()).hexdigest()
+        metadata = self.table["__metadata__"]
+        expected_provenance = {
+            field: metadata[field]
+            for field in (
+                "generation_method",
+                "seed",
+                "policy_fingerprint",
+                "joint_policy_converged",
+                "measured_policy",
+                "discard_policy_fingerprint",
+            )
+        }
         filenames = (legacy.name, current.name)
         for version, filename in enumerate(filenames, start=1):
             with self.subTest(version=version):
@@ -184,6 +205,7 @@ class TestFixedPlayRelease(unittest.TestCase):
                 lines = json.loads(path.read_bytes())
                 self.assertEqual(lines["schema"], f"expected-play-lines.v{version}")
                 self.assertEqual(lines["means_sha256"], digest)
+                self.assertEqual(lines["provenance"], expected_provenance)
         upload = generate["Upload opening lines"]
         self.assertNotIn("if", upload)
         self.assertTrue(upload["uses"].startswith("actions/upload-artifact@"))
@@ -208,6 +230,11 @@ class TestFixedPlayRelease(unittest.TestCase):
                 path.write_bytes(wrong_content)
                 with self.assertRaisesRegex(ValueError, "Invalid lines contract"):
                     verify_bundle(bundle, self.pin)
+        wrong_histogram = json.loads(current_bytes)
+        wrong_histogram["entries"][0][1][0][4] = [[0, 1], [8, 1]]
+        current.write_text(json.dumps(wrong_histogram))
+        with self.assertRaisesRegex(ValueError, "Opening lines differ"):
+            verify_bundle(self.paths | {"lines": current}, self.pin)
 
     def test_verifier_accepts_standalone_export_with_a_custom_name(self):
         output = self.root / "standalone.json"

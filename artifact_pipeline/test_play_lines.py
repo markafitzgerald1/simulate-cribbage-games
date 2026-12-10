@@ -4,8 +4,11 @@ from copy import deepcopy
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import random
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -145,6 +148,55 @@ class TestPlayLines(unittest.TestCase):
         saved["0"]["responses"]["4"] = 2
         with self.assertRaisesRegex(ValueError, "response counts"):
             OpeningLines.restore(saved, 3)
+
+    def test_checkpoint_rejects_malformed_moments(self):
+        for bad_saved in (None, []):
+            with self.subTest(bad_saved=bad_saved), self.assertRaises(ValueError):
+                OpeningLines.restore(bad_saved, 0)
+        with self.subTest(bad_cell=None), self.assertRaises(ValueError):
+            OpeningLines.restore({"0": None}, 1)
+        base = {"0": {"n": 3, "mean": 0.0, "moment_2": 1.0, "responses": {"4": 3}}}
+        for field, values in (
+            (
+                "mean",
+                (
+                    True,
+                    False,
+                    None,
+                    "0",
+                    float("nan"),
+                    float("inf"),
+                    float("-inf"),
+                    10**400,
+                ),
+            ),
+            (
+                "moment_2",
+                (
+                    True,
+                    False,
+                    None,
+                    "0",
+                    float("nan"),
+                    float("inf"),
+                    float("-inf"),
+                    10**400,
+                    -0.1,
+                ),
+            ),
+        ):
+            for value in values:
+                broken = deepcopy(base)
+                broken["0"][field] = value
+                with self.subTest(field=field, value=value), self.assertRaisesRegex(
+                    ValueError, "moments"
+                ):
+                    OpeningLines.restore(broken, 3)
+        valid = deepcopy(base)
+        valid["0"]["mean"] = -1.5
+        valid["0"]["moment_2"] = -0.0
+        restored = OpeningLines.restore(valid, 3)
+        self.assertEqual(restored.deltas[0].mean, -1.5)
 
     def test_published_precision_does_not_round_positive_se_to_zero(self):
         lines = OpeningLines()
@@ -686,6 +738,95 @@ class TestPlayLinesExport(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, error):
                     main()
             self.assertFalse(output.exists())
+
+    def test_export_rejects_boolean_or_invalid_saved_moments(self):
+        full, means, _ = measured_fixture(self)
+        lead = full["A_2_3_4"][DEALER]["opening"]["8"]
+        lead["mean"] = True
+        lead["moment_2"] = True
+        full_bytes = json.dumps(full).encode()
+        self._assert_export_rejected(
+            full_bytes,
+            means,
+            build_sidecar("play", full_bytes, means),
+            "moments",
+        )
+
+    def _write_inputs(self, folder, full_bytes, means_bytes):
+        sidecar = json.dumps(build_sidecar("play", full_bytes, means_bytes)).encode()
+        args = ["play_lines"]
+        for name, contents in (
+            ("full", full_bytes),
+            ("means", means_bytes),
+            ("sidecar", sidecar),
+        ):
+            path = folder / name
+            path.write_bytes(contents)
+            args.extend((f"--{name}", str(path)))
+        return args
+
+    def test_export_recovers_after_failed_write_without_partial_output(self):
+        full, means, _ = measured_fixture(self)
+        full_bytes = json.dumps(full).encode()
+        repo = Path(__file__).resolve().parents[1]
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            output = folder / "expected_play_points.lines-v2.json"
+            cli_args = [
+                *self._write_inputs(folder, full_bytes, means),
+                "--output",
+                str(output),
+            ]
+            limited = (
+                "import resource, sys; "
+                "from artifact_pipeline.play_lines import main; "
+                "_, hard = resource.getrlimit(resource.RLIMIT_FSIZE); "
+                "resource.setrlimit(resource.RLIMIT_FSIZE, (128, hard)); "
+                f"sys.argv = {cli_args!r}; "
+                "main()"
+            )
+            failed = subprocess.run(
+                [sys.executable, "-S", "-c", limited],
+                cwd=repo,
+                env=os.environ | {"PYTHONPATH": str(repo)},
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertFalse(output.exists())
+            self.assertEqual(
+                {path.name for path in folder.iterdir()}, {"full", "means", "sidecar"}
+            )
+
+            with patch("sys.argv", cli_args):
+                main()
+            self.assertEqual(
+                decode_lines(output.read_bytes(), means, version=2),
+                build_lines(full, means, version=2),
+            )
+
+    def test_export_preserves_existing_paths_and_input_aliases(self):
+        full, means, _ = measured_fixture(self)
+        full_bytes = json.dumps(full).encode()
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            args = self._write_inputs(folder, full_bytes, means)
+            (folder / "symlink.json").symlink_to(folder / "full")
+            (folder / "broken.json").symlink_to(folder / "missing")
+            (folder / "hardlink.json").hardlink_to(folder / "full")
+            aliases = ("full", "symlink.json", "broken.json", "hardlink.json")
+            for name in aliases:
+                with self.subTest(alias=name), patch(
+                    "sys.argv", [*args, "--output", str(folder / name)]
+                ), self.assertRaises(FileExistsError):
+                    main()
+            self.assertEqual((folder / "full").read_bytes(), full_bytes)
+            self.assertEqual(
+                {path.name for path in folder.iterdir()},
+                {"means", "sidecar", *aliases},
+            )
 
 
 if __name__ == "__main__":  # pragma: no cover
