@@ -28,6 +28,7 @@ from artifact_pipeline.strength_ladder import (
     build_players,
     format_summary,
     main,
+    needs_policy,
     parse_args,
 )
 from artifact_pipeline.table_discards import (
@@ -650,6 +651,11 @@ class TestTablePlayers(unittest.TestCase):
                 "--policy-manifest",
             ),
             ([*app, *random_app, "--output", str(self.crib)], "a table file"),
+            (
+                [*self.table_args("app", "heuristic", "none", self.play), *random_app]
+                + ["--output", str(self.play)],
+                "a table file",
+            ),
             ([*app, *random_app, "--output", str(alias)], "a table file"),
             (
                 [*app, *self.table_args("unused", "random", self.root / "no.json")]
@@ -675,6 +681,19 @@ class TestTablePlayers(unittest.TestCase):
                     str(self.crib),
                 ]
             )
+
+    def test_a_cfr_player_left_out_of_the_rungs_needs_no_policy(self):
+        args = parse_args(
+            [
+                *self.table_args("spare", "cfr"),
+                *self.table_args("app", "heuristic"),
+                "--policy-manifest",
+                str(self.root / "policy.json"),
+                "--rungs",
+                "app,heuristic",
+            ]
+        )
+        self.assertFalse(needs_policy(args))
 
     def test_refuses_a_table_file_that_is_not_an_object(self):
         self.play.write_text("null", encoding="utf-8")

@@ -37,9 +37,9 @@ What the numbers say:
   average hand and pegs with the legacy heuristic, wins 98.9% of games
   against random discards and random pegging. It lost both games of none of
   the 50,000 deal pairs.
-- **Counting the crib adds 3.9 points.** hand-crib beats hand 53.93% +/-
-  0.10%. Its keeps peg 0.57 points a game worse, yet it finishes 1.99 points
-  a game ahead.
+- **Counting the crib adds 3.9 percentage points.** hand-crib beats hand
+  53.93% +/- 0.10%. Its keeps peg 0.57 points a game worse, yet it finishes
+  1.99 points a game ahead.
 - **The play table adds little to heuristic pegging.** Adding the November
   play table to hand-crib's crib table (app-nov) wins 50.30% +/- 0.08%. The
   June advice wins 50.64% +/- 0.08% against hand-crib, but it also uses an
@@ -48,7 +48,7 @@ What the numbers say:
   measured with CFR+ pegging, so it recommends keeps for a player who pegs
   that way. The play table's release reports 49.724% +/- 0.023% for the
   same comparison with one crib table for both.
-- **CFR+ pegging is the largest step after the crib.** With the same
+- **CFR+ pegging is a larger step than counting the crib.** With the same
   November discard rule, CFR+ pegging wins 55.58% +/- 0.09% against the
   legacy heuristic. Today's trainer advice with CFR+ pegging wins 59.93%
   against hand, a comparison of complete bots that differ in both discards
