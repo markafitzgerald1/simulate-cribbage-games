@@ -88,7 +88,13 @@ class OpeningLines:
                 raise ValueError("Invalid opening lead or count")
             mean = cell.get("mean")
             moment_2 = cell.get("moment_2")
-            if not _finite_number(mean) or not _finite_number(moment_2) or moment_2 < 0:
+            if (
+                not _finite_number(mean)
+                or not _finite_number(moment_2)
+                or moment_2 < 0
+                # One sample has no spread, and a stored one would inflate every later SE.
+                or (cell["n"] == 1 and moment_2)
+            ):
                 raise ValueError("Invalid opening lead moments")
             counts = _restore_responses(cell.get("responses"), cell["n"])
             result.deltas[rank] = RunningStatistics(cell["n"], mean, moment_2)
@@ -334,6 +340,12 @@ def _decode_document(
     return data
 
 
+def _published_mode() -> int:
+    umask = os.umask(0)
+    os.umask(umask)
+    return 0o666 & ~umask
+
+
 def main() -> None:
     """Re-export lines from the exact measured pair named by its play sidecar."""
     parser = argparse.ArgumentParser(description=main.__doc__)
@@ -371,8 +383,8 @@ def main() -> None:
         prefix=".play-lines-", dir=args.output.parent
     )
     try:
-        # mkstemp creates private files; published bytes keep the usual mode.
-        os.fchmod(descriptor, 0o644)
+        # mkstemp creates private files; published bytes follow the caller's umask.
+        os.fchmod(descriptor, _published_mode())
         with os.fdopen(descriptor, "wb") as output:
             output.write(encoded)
         os.link(temporary, args.output)

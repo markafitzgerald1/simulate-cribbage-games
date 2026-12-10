@@ -192,6 +192,9 @@ class TestPlayLines(unittest.TestCase):
                     ValueError, "moments"
                 ):
                     OpeningLines.restore(broken, 3)
+        single = {"0": {"n": 1, "mean": 0.0, "moment_2": 4.0, "responses": {"4": 1}}}
+        with self.assertRaisesRegex(ValueError, "moments"):
+            OpeningLines.restore(single, 1)
         valid = deepcopy(base)
         valid["0"]["mean"] = -1.5
         valid["0"]["moment_2"] = -0.0
@@ -806,6 +809,21 @@ class TestPlayLinesExport(unittest.TestCase):
                 decode_lines(output.read_bytes(), means, version=2),
                 build_lines(full, means, version=2),
             )
+
+    def test_export_follows_the_caller_umask(self):
+        full, means, _ = measured_fixture(self)
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            args = self._write_inputs(folder, json.dumps(full).encode(), means)
+            for umask, mode in ((0o077, 0o600), (0o022, 0o644)):
+                output = folder / f"{mode:o}.lines-v2.json"
+                previous = os.umask(umask)
+                try:
+                    with patch("sys.argv", [*args, "--output", str(output)]):
+                        main()
+                finally:
+                    os.umask(previous)
+                self.assertEqual(output.stat().st_mode & 0o777, mode)
 
     def test_export_preserves_existing_paths_and_input_aliases(self):
         full, means, _ = measured_fixture(self)
