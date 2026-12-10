@@ -92,7 +92,14 @@ describe these two opponents only.
 
 ## Reproducing it
 
+Run the replay from `b10875a`, the commit that recorded it. The CFR bundle pins
+the SHA-256 of `simulate_cribbage_games.py`, its fallback engine, and that file
+has changed since, so a later checkout stops with `Fallback identity differs
+from the current legacy engine`.
+
 ```bash
+git checkout --detach b10875a15657fa6aece2fe3ad2473a222d15850f
+python -c "import shelve; shelve.open('start_of_hand_position_results_tallies_shelf', flag='c').close()"
 python -m artifact_pipeline.strength_ladder \
   --policy-manifest <bundle>/policy.json \
   --policy-manifest-sha256 bc096b75f956c2091c3be73cfe2d9eec0157c87bc30ef6e11e0b283e1007171b \
@@ -158,4 +165,4 @@ python -m artifact_pipeline.bundle_fixed_play_inputs \
 
 Check that the printed `policy_manifest_sha256` equals the `policy.json`
 digest in the table. Use the rebuilt directory as `<bundle>` in the replay
-command, running it from the ladder checkout with the same manifest pin.
+command, running it from `b10875a` as above with the same manifest pin.

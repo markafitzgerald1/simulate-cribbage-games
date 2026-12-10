@@ -239,6 +239,18 @@ class TestMain(unittest.TestCase):
                     self.assertEqual(exit_status.exception.code, 2)
                     self.assertRegex(error.getvalue(), "--output must name a file")
 
+    def test_prints_the_summary_when_the_report_write_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = str(Path(directory) / "report.json")
+            printed = io.StringIO()
+            with (
+                patch.object(os, "replace", side_effect=OSError("disk full")),
+                redirect_stdout(printed),
+                self.assertRaisesRegex(OSError, "disk full"),
+            ):
+                main([*RANDOM_ARGS, "--pairs", "1", "--output", output])
+        self.assertRegex(printed.getvalue(), r"\| heuristic vs random \|")
+
     @staticmethod
     def bundle_ladder():
         """Run the CLI twice on a fixture bundle, with and without workers."""
