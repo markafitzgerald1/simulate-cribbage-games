@@ -168,9 +168,17 @@ random, again with no fallbacks.
 
 ## Reproducing them
 
+Run each replay from the commit that recorded it: `b10875a` for the pegging
+ladder and `d01923a` for the cross table. The CFR bundle pins the SHA-256 of
+`simulate_cribbage_games.py`, its fallback engine, and that file has changed
+since, so a later checkout stops with `Fallback identity differs from the
+current legacy engine`.
+
 The pegging ladder:
 
 ```bash
+git checkout --detach b10875a15657fa6aece2fe3ad2473a222d15850f
+python -c "import shelve; shelve.open('start_of_hand_position_results_tallies_shelf', flag='c').close()"
 python -m artifact_pipeline.strength_ladder \
   --policy-manifest <bundle>/policy.json \
   --policy-manifest-sha256 bc096b75f956c2091c3be73cfe2d9eec0157c87bc30ef6e11e0b283e1007171b \
@@ -178,9 +186,11 @@ python -m artifact_pipeline.strength_ladder \
   --output strength-ladder-50000.json
 ```
 
-The cross table:
+The cross table, with the table files described below in the checkout:
 
 ```bash
+git checkout --detach d01923ac8887a505453eef64e17d4cebcd5483f9
+python -c "import shelve; shelve.open('start_of_hand_position_results_tallies_shelf', flag='c').close()"
 python -m artifact_pipeline.strength_ladder \
   --policy-manifest <bundle>/policy.json \
   --policy-manifest-sha256 bc096b75f956c2091c3be73cfe2d9eec0157c87bc30ef6e11e0b283e1007171b \
@@ -270,4 +280,5 @@ python -m artifact_pipeline.bundle_fixed_play_inputs \
 
 Check that the printed `policy_manifest_sha256` equals the `policy.json`
 digest in the table. Use the rebuilt directory as `<bundle>` in either replay
-command, running it from the ladder checkout with the same manifest pin.
+command, running each from its recording commit as above, with the same
+manifest pin.

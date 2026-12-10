@@ -463,9 +463,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 workers=args.workers,
             )
         report = build_report(args, players, provenance, results)
-        if directory is not None:
-            _write_report(args.output, directory, report)
-    print(format_summary(report))
+        try:
+            if directory is not None:
+                _write_report(args.output, directory, report)
+        finally:
+            # A failed write must not lose the whole run.
+            print(format_summary(report))
     return 0
 
 

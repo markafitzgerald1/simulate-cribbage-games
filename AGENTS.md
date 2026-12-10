@@ -1142,6 +1142,12 @@ Artifact-only discovery replaces the default coverage data. Append the root
 release acceptance and legacy ratchet tests before the combined local threshold;
 CI combines their default-suite data with artifact data instead.
 
+The six-layer manifest pins the SHA-256 of the whole
+`simulate_cribbage_games.py` as its fallback engine's identity, so any edit to
+that file, even in its `__main__` block, makes every earlier bundle fail to
+load. A published replay must name the commit to run it from. Using a pinned
+bundle after such an edit needs a rebuilt and re-approved bundle.
+
 Browser policy shards ([their format](docs/policy-shards.md)) read rows only
 through `SixLayerPolicy.menu_rows`, the one place that maps a menu record to
 its global row, offset and support byte; do not re-derive that mapping in
