@@ -3,9 +3,13 @@
 from copy import deepcopy
 import hashlib
 import json
+import os
 from pathlib import Path
+import subprocess
 import unittest
 from unittest.mock import patch
+
+import yaml  # type: ignore[import-untyped]
 
 from artifact_pipeline.export_uncertainty import build_sidecar
 from artifact_pipeline.generate_play_table import (
@@ -19,6 +23,7 @@ from artifact_pipeline.measure_fixed_play_table import (
     main as measure_main,
 )
 from artifact_pipeline.pegging import canonical_hand_key, get_canonical_hands
+from artifact_pipeline.play_lines import main as export_lines
 from artifact_pipeline.test_fixed_policy_fixtures import make_bundle
 from artifact_pipeline.test_six_layer_policy import temporary_directory
 from scripts.run_fixed_play_smoke import main as smoke_main, run_smoke
@@ -135,6 +140,112 @@ class TestFixedPlayRelease(unittest.TestCase):
         self.write_bundle(complete)
         self.assertEqual(
             verify_bundle(self.paths, self.pin, 2), complete["__metadata__"]
+        )
+
+    def test_generation_stages_both_lines_for_the_same_means(self):
+        repo = Path(__file__).resolve().parent
+        workflow = repo / ".github/workflows/generate-play-artifact.yml"
+        jobs = yaml.safe_load(workflow.read_text())["jobs"]
+        steps = jobs["generate-table"]["steps"]
+        generate = {step["name"]: step for step in steps if "name" in step}
+        prefix = "expected_play_points"
+        names = {
+            "full": f"{prefix}.json",
+            "means": f"{prefix}.client.json",
+            "sidecar": f"{prefix}.uncertainty.json",
+            "lines": f"{prefix}.lines.json",
+        }
+        for name, filename in names.items():
+            (self.root / filename).write_bytes(self.paths[name].read_bytes())
+        export = generate["Validate opening lines"]
+        self.assertNotIn("if", export)
+        command = ["bash", "-e", "-c", export["run"]]
+        settings = {
+            "cwd": self.root,
+            "env": os.environ | {"PYTHONPATH": str(repo)},
+            "timeout": 30,
+            "text": True,
+        }
+        legacy = self.root / names["lines"]
+        current = self.root / f"{prefix}.lines-v2.json"
+        legacy.write_bytes(b"{}")
+        rejected = subprocess.run(command, **settings, capture_output=True)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertRegex(rejected.stderr, "Invalid lines contract")
+        self.assertFalse(current.exists())
+        wrong_mode = json.loads(self.paths["lines"].read_bytes())
+        wrong_mode["entries"][0][1][0][4:] = [1, 1]
+        legacy.write_text(json.dumps(wrong_mode))
+        contradictory = subprocess.run(
+            command, **settings, capture_output=True, check=False
+        )
+        self.assertNotEqual(contradictory.returncode, 0)
+        self.assertRegex(contradictory.stderr, "Opening lines differ")
+        self.assertFalse(current.exists())
+        legacy.write_bytes(self.paths["lines"].read_bytes())
+        subprocess.run(command, **settings, check=True)
+        digest = hashlib.sha256(self.paths["means"].read_bytes()).hexdigest()
+        metadata = self.table["__metadata__"]
+        expected_provenance = {
+            field: metadata[field]
+            for field in (
+                "generation_method",
+                "seed",
+                "policy_fingerprint",
+                "joint_policy_converged",
+                "measured_policy",
+                "discard_policy_fingerprint",
+            )
+        }
+        filenames = (legacy.name, current.name)
+        for version, filename in enumerate(filenames, start=1):
+            with self.subTest(version=version):
+                path = self.root / filename
+                self.assertTrue(path.exists(), f"Generation did not stage {filename}")
+                lines = json.loads(path.read_bytes())
+                self.assertEqual(lines["schema"], f"expected-play-lines.v{version}")
+                self.assertEqual(lines["means_sha256"], digest)
+                self.assertEqual(lines["provenance"], expected_provenance)
+        upload = generate["Upload opening lines"]
+        self.assertNotIn("if", upload)
+        self.assertTrue(upload["uses"].startswith("actions/upload-artifact@"))
+        self.assertEqual(set(upload["with"]["path"].split()), set(filenames))
+
+        release = next(
+            step
+            for step in jobs["release-artifact"]["steps"]
+            if step.get("name") == "Publish rolling release"
+        )
+        self.assertEqual(set(release["with"]["files"].split()), set(names.values()))
+
+        legacy_bytes, current_bytes = legacy.read_bytes(), current.read_bytes()
+        for path, content, wrong_content in (
+            (legacy, legacy_bytes, current_bytes),
+            (current, current_bytes, legacy_bytes),
+        ):
+            with self.subTest(path=path.name):
+                bundle = self.paths | {"lines": path}
+                path.write_bytes(content)
+                verify_bundle(bundle, self.pin)
+                path.write_bytes(wrong_content)
+                with self.assertRaisesRegex(ValueError, "Invalid lines contract"):
+                    verify_bundle(bundle, self.pin)
+        wrong_histogram = json.loads(current_bytes)
+        wrong_histogram["entries"][0][1][0][4] = [[0, 1], [8, 1]]
+        current.write_text(json.dumps(wrong_histogram))
+        with self.assertRaisesRegex(ValueError, "Opening lines differ"):
+            verify_bundle(self.paths | {"lines": current}, self.pin)
+
+    def test_verifier_accepts_standalone_export_with_a_custom_name(self):
+        output = self.root / "standalone.json"
+        args = ["play_lines", "--output", str(output)]
+        for name in ("full", "means", "sidecar"):
+            args.extend((f"--{name}", str(self.paths[name])))
+        with patch("sys.argv", args):
+            export_lines()
+        self.assertEqual(
+            verify_bundle(self.paths | {"lines": output}, self.pin),
+            self.table["__metadata__"],
         )
 
     def test_bounded_offline_cli_and_export(self):
