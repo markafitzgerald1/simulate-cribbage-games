@@ -115,7 +115,7 @@ class TestPlayBasedOnSimulationSeatFlip(unittest.TestCase):
     SCORE = simulate_cribbage_games.StartOfHandScore(
         simulate_cribbage_games.Points(119),
         simulate_cribbage_games.Points(118),
-        False,
+        False,  # replaced per hand with the hand's parity
     )
 
     def _run_play_recorder_case(
@@ -140,7 +140,9 @@ class TestPlayBasedOnSimulationSeatFlip(unittest.TestCase):
                     chosen = simulate_cribbage_games.play_based_on_simulation(
                         1,
                         True,
-                        self.SCORE,
+                        self.SCORE._replace(
+                            dealer_is_first_pone=not pone_is_parent_game_first_pone
+                        ),
                         root_simulation_first_pone_is_next_to_play,
                         dealt,
                         kept,
@@ -235,7 +237,7 @@ class TestPlayBasedOnSimulationSeatFlip(unittest.TestCase):
         score = simulate_cribbage_games.StartOfHandScore(
             simulate_cribbage_games.Points(pone_score),
             simulate_cribbage_games.Points(dealer_score),
-            False,
+            not pone_is_parent_game_first_pone,
         )
         saved_state = random.getstate()
         random.seed(12345)
