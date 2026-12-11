@@ -112,15 +112,10 @@ def _make_discard_recorder(
 class TestPlayBasedOnSimulationSeatFlip(unittest.TestCase):
     """Regression tests for seat-aligned scores in ``play_based_on_simulation``."""
 
-    SCORE = simulate_cribbage_games.GameScore(
-        simulate_cribbage_games.Points(100),
-        simulate_cribbage_games.Points(7),
-        simulate_cribbage_games.Points(8),
-        simulate_cribbage_games.Points(4),
-        simulate_cribbage_games.Points(95),
-        simulate_cribbage_games.Points(11),
-        simulate_cribbage_games.Points(9),
-        simulate_cribbage_games.Points(3),
+    SCORE = simulate_cribbage_games.StartOfHandScore(
+        simulate_cribbage_games.Points(119),
+        simulate_cribbage_games.Points(118),
+        False,
     )
 
     def _run_play_recorder_case(
@@ -237,15 +232,10 @@ class TestPlayBasedOnSimulationSeatFlip(unittest.TestCase):
         kept = simulate_cribbage_games.parse_cards("TS,5H,JH,AH")
         starter = simulate_cribbage_games.Card.from_string("2C")
         initial_actions = simulate_cribbage_games.parse_play_actions("KH")
-        score = simulate_cribbage_games.GameScore(
+        score = simulate_cribbage_games.StartOfHandScore(
             simulate_cribbage_games.Points(pone_score),
-            simulate_cribbage_games.Points(0),
-            simulate_cribbage_games.Points(0),
-            simulate_cribbage_games.Points(0),
             simulate_cribbage_games.Points(dealer_score),
-            simulate_cribbage_games.Points(0),
-            simulate_cribbage_games.Points(0),
-            simulate_cribbage_games.Points(0),
+            False,
         )
         saved_state = random.getstate()
         random.seed(12345)

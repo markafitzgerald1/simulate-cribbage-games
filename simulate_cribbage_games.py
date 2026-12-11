@@ -1305,7 +1305,7 @@ def simulate_game(
                         if first_pone_to_play
                         else hide_first_dealer_hands
                     ),
-                    game_score,
+                    start_of_hand_scores[-1],
                     first_pone_to_play,
                     dealt_hands[player_to_play],
                     kept_hands[player_to_play],
@@ -1419,7 +1419,7 @@ def simulate_game(
                                 if first_pone_to_play
                                 else hide_first_dealer_hands
                             ),
-                            game_score,
+                            start_of_hand_scores[-1],
                             first_pone_to_play,
                             dealt_hands[player_to_play],
                             kept_hands[player_to_play],
@@ -3426,7 +3426,7 @@ DEFAULT_SELECT_PLAY = play_low_lead_else_pairs_royale_else_run_else_15_else_pair
 def play_based_on_simulation(
     simulated_hand_count: int,
     hide_hand: bool,
-    current_game_score: GameScore,
+    hand_start_score: StartOfHandScore,
     root_simulation_first_pone_is_next_to_play: bool,
     player_to_play_dealt_hand: List[Card],
     player_to_play_kept_hand: Sequence[Card],
@@ -3475,14 +3475,14 @@ def play_based_on_simulation(
         total_play_simulation_count,
         1,
         (
-            current_game_score.pone_total
+            hand_start_score.first_pone_points
             if pone_is_parent_game_first_pone
-            else current_game_score.dealer_total
+            else hand_start_score.first_dealer_points
         ),
         (
-            current_game_score.dealer_total
+            hand_start_score.first_dealer_points
             if pone_is_parent_game_first_pone
-            else current_game_score.pone_total
+            else hand_start_score.first_pone_points
         ),
         player_to_play_dealt_hand if player_to_play_is_first_pone else [],
         player_to_play_dealt_hand if player_to_play_is_first_dealer else [],

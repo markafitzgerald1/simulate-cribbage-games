@@ -450,6 +450,10 @@ nested first pone. Pass the parent's scores in current-hand order using
 `pone_is_parent_game_first_pone`. Before the seat-flip fix, odd hands received
 swapped scores.
 
+A play rollout replays the cut and the plays so far, so pass it the scores
+from the start of the hand. The live score counts those points twice, which can
+end a rollout before it tries its candidate and so rank an illegal card.
+
 `test_legacy_golden_outputs.py` compares normalized output exactly for any
 legacy edit. Its golden files record current behavior, known bugs included, so a
 golden is never evidence of correctness: assert correct cribbage behavior in
