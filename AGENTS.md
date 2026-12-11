@@ -486,6 +486,20 @@ add focused coverage for every legacy function, class, constant, and execution
 path used by that comparison. Do not use full-game comparison harnesses as a
 shortcut around the immutable-dependency coverage requirement.
 
+Multi-process runs hand workers a copy of `simulate_games_args` with the open
+tally shelf swapped for its path. In its `__main__` block, locate the shelf by
+identity, never with the tuple's `.index()`, which compares by equality: an empty shelf is a
+`Mapping` and equals the empty `Manager().dict()` statistics proxy earlier in
+the tuple (#278). Test multi-process runs by invariants of the final summary, such as the
+game count, not by golden snapshots, because spawned workers do not inherit the
+parent's random seed and their output interleaves. Run such a test in its own
+session and kill the process group on timeout or interrupt: a worker that raises
+while holding the statistics lock leaves the others blocked and the parent
+waiting forever. A plain timeout kills only the parent. Set `PYTHONUNBUFFERED`
+so that workers' summaries reach a pipe in lock order; `-u` does not reach
+spawned workers. Verify that both workers actually read a populated shelf,
+since they can still finish every game with an empty mapping.
+
 ## Code Style And Documentation
 
 Follow existing project style. Keep Markdown plain, model-agnostic, and readable
@@ -875,6 +889,67 @@ first-attempt guard. Its weekly schedule is retired, because a scheduled run
 would replace the CFR table. A step's own time limit fails the step and leaves
 later `failure()` steps to run, so a long step gets a limit under the job's and
 its partial work is uploaded last.
+
+The pegging-policy shard release uses the same approval pattern. GitHub allows
+1,000 assets per release, so ship the pinned export ZIP as one asset, preserving
+the index and role directories for vendoring. Keep the release assets
+append-only and update the current link only after verifying the new asset.
+See [the shard contract](docs/policy-shards.md).
+
+## Strength Ladder Games
+
+Issue #263's strength ladder plays full games to 121 between players, each a
+discard rule plus a pegging policy (`artifact_pipeline/ladder_game.py`).
+Pegging steps through `pegging.py`'s own play and go functions rather than a
+copy of the rules, so a policy sees exactly the views it sees in table
+generation; a test compares the two engines view for view, because equal
+point totals alone would miss a changed public history that the CFR policy
+keys on. Every random stream is keyed by the game seed, the hand number and
+the seat's role, never by the player, so two games on one seed with the seats
+swapped see the same deals. Stop after the first count that reaches the
+target, in counting order (heels, each pegging action, Pone's hand, Dealer's
+hand, crib), and call no policy once the game is over. A play's points count
+together, a pair and 31 or a play and the last card, because splitting one
+play's points would make the result depend on an arbitrary order within it.
+The winner's score is then recorded as 121, as a game is scored, while
+pegging totals keep every pegged point. The cap can hide a scoring bug that
+only overshoots the target. Check which counts run after a winning play or
+hand, and check both the capped score and the full pegging total. A test of
+crib scoring must use cards where the rule matters, such as a four-card crib
+flush whose starter is of another suit. Keep the legacy adapter import lazy,
+since importing the simulator opens its SQLite cache in the caller's working
+directory.
+
+A match (`artifact_pipeline/ladder_match.py`) plays deal pairs: two games on
+one pair seed with the seats swapped. Its standard error is the spread of the
+per-pair results over independent pairs; the two games of a pair share cards,
+so counting them as independent games misstates it, and the summary reports
+that naive figure only for comparison. Keep the statistics as exact integer
+sums so worker partials merge exactly and the reversed match is an exact
+transform, which a test checks against actually playing B against A. Each
+match in a ladder is seeded from the ladder seed and its two players' names
+in either order (Mark's choice, 2026-11-27). Distinct matches draw independent
+deal pairs, so variances add when summing their estimates. Mirrored win rates
+sum to one with zero variance because they use the same observations. Adding
+or removing a rung leaves estimates for the other matches unchanged.
+Fork workers to inherit CFR policies' memory maps and give each worker a
+contiguous range of pairs. Read a worker's private temporary result file
+after it exits successfully. A worker killed partway through a write can
+leave a shared result queue blocked while the reader waits for the rest of
+the message. Fail the match on an abnormal exit and reap the other workers.
+Use the same process-local lock for worker startup and the lazy adapter
+imports in hand scoring and heuristic pegging. This lets workers perform
+their own first import when the parent has not needed the adapter. Callers
+must avoid concurrent unguarded imports that workers may need, including
+direct imports of the adapter. Run cache-using worker policies from a process
+that has not loaded the legacy simulator, since forking inherits SQLite
+state already initialized by the parent.
+Test concurrent matches with a mapped policy and run the worker body
+in-process for coverage. Workers reset and read their own decision counters.
+Serial matches hold a lock across resets, games, and counter reads. Reset
+both locks in the child so it can start a match even if a parent thread
+holds either lock. The CFR policy's off-support calls sample its stored row,
+so report them apart from heuristic fallbacks.
 
 ## Lint Configuration Expectations
 
