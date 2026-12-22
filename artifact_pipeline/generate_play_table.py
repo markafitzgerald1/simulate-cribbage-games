@@ -47,6 +47,7 @@ from artifact_pipeline.pegging import (  # noqa: E402
     simulate_pegging,
     train_iterative_best_response,
 )
+from artifact_pipeline.physical_cards import PHYSICAL_DECK  # noqa: E402
 from artifact_pipeline.promotion_gate import (  # noqa: E402
     DEFAULT_GATE_DEALS,
     MINIMUM_GATE_DEALS,
@@ -58,7 +59,6 @@ DEFAULT_OUTPUT_PATH = "expected_play_points.json"
 DEFAULT_CLIENT_OUTPUT_PATH = "expected_play_points.client.json"
 DEFAULT_LINES_OUTPUT_PATH = "expected_play_points.lines.json"
 GENERATION_METHOD = "artifact_pipeline.generate_play_table.v3"
-PHYSICAL_DECK = tuple((rank, suit) for rank in range(13) for suit in range(4))
 
 
 @dataclass(frozen=True)

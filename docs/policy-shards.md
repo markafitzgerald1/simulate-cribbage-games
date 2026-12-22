@@ -24,6 +24,37 @@ and uploads the folder as the artifact `pegging-policy-shards`. It publishes
 nothing. Dispatching it, publishing its output and vendoring it into the app
 each need separate authorization.
 
+## Release
+
+The manual `publish-policy-shards.yml` workflow uses the export run and
+digests in [the release pins](../examples/policy-shards-release.json).
+Dispatch it on main with approval `publish`, then approve the
+`play-release` environment. The rolling `pegging-policy-shards` release
+attaches the original export as `pegging-policy-shards-<zip-sha256>.zip`.
+An occupied name from a failed upload can add a numeric suffix before
+`.zip`. Each version uses one asset toward GitHub's 1,000-asset limit.
+
+For trainer vendoring, read the first line of the release notes, labeled
+`Current ZIP`, from the release-by-tag API. Download that link and check
+the ZIP against the full SHA-256 (64 hex digits) in its filename. Extract
+`shards.json` and the original per-hand gzip files. Pin the URL and full
+digest for reproducible vendoring.
+
+The first release stays in draft until GitHub reports the matching ZIP
+digest. Later publications append the ZIP, verify it, then switch the notes
+in one update. Earlier download links keep working. A fresh approved
+dispatch can reuse a verified upload or use a fresh name for a failed
+upload, including when its pins have changed.
+
+Let a publication run finish rather than cancel it. Accepted edge case, on
+the first publication only: if a run is cancelled while creating the draft
+and another is dispatched at once, GitHub can complete both requests. Every
+retry then stops with `Duplicate rolling release`. To recover, open the
+repository's releases page, delete the extra `pegging-policy-shards` draft
+(never a published release), and dispatch again. Cancelling a later run and
+dispatching at once can also leave `Current ZIP` naming an older verified
+ZIP; a further approved dispatch restores it.
+
 ## Files
 
 The output folder holds `shards.json` and one file per own-hand menu, named
@@ -44,6 +75,9 @@ may compress differently, which `payload_sha256` lets a reader tell apart from
 a content change.
 
 ## Payload
+
+`CPS1` reads "Cribbage Policy Shard, version 1". A layout change ships
+with a new magic.
 
 A decompressed shard is little-endian, column by column so that gzip sees
 runs of similar bytes. With `n` rows:

@@ -78,6 +78,13 @@ The [archive runbook](../docs/fixed-play-archives.md) gives the read-only
 verification procedure for real source ZIPs. Dispatch and publication require
 the maintainer's approval.
 
+For pegging-policy shard publication changes, verify the pinned ZIP itself,
+the index inside it, and every indexed gzip digest. The release uses the ZIP
+as a single asset because the shard count exceeds GitHub's per-release limit.
+Test interruptions around draft creation, upload, digest verification and the
+notes update. Check that prior links stay valid and a fresh approved dispatch
+recovers with either the same pins or new ones.
+
 ## Skill Authoring Rules
 
 Future skills should be written in plain, model-agnostic Markdown. Each skill
