@@ -688,15 +688,23 @@ def run_seeded_simulator(
         if case_name is not None:
             for step, setup_args in enumerate(GOLDEN_SETUP.get(case_name, []), 1):
                 label = f"Setup step {step} of golden case {case_name}"
-                setup = _run_seeded_simulator_in_directory(setup_args, temp_dir, None, label)
+                setup = _run_seeded_simulator_in_directory(
+                    setup_args, temp_dir, None, label
+                )
                 if setup.returncode != 0:
                     raise AssertionError(
                         f"{label} exited with {setup.returncode}:\n"
                         f"{format_golden_record(setup.returncode, setup.stdout, setup.stderr)}"
                     )
 
-        label = f"Golden case {case_name}" if case_name is not None else f"Simulator run {args}"
-        result = _run_seeded_simulator_in_directory(args, temp_dir, scripted_input, label)
+        label = (
+            f"Golden case {case_name}"
+            if case_name is not None
+            else f"Simulator run {args}"
+        )
+        result = _run_seeded_simulator_in_directory(
+            args, temp_dir, scripted_input, label
+        )
         return (
             result.returncode,
             format_golden_record(result.returncode, result.stdout, result.stderr),
@@ -1343,7 +1351,9 @@ with open('alive.lock', 'w') as lock:
         done = subprocess.CompletedProcess([], 0, "", "")
         with (
             patch.dict(GOLDEN_SETUP, {"readme_526_basic_hands": [["a"], ["b"]]}),
-            patch(f"{__name__}._run_seeded_simulator_in_directory", return_value=done) as run,
+            patch(
+                f"{__name__}._run_seeded_simulator_in_directory", return_value=done
+            ) as run,
         ):
             run_simulator_case("readme_526_basic_hands")
         self.assertEqual(
@@ -1356,7 +1366,9 @@ with open('alive.lock', 'w') as lock:
         failed = subprocess.CompletedProcess([], 3, "", "shelf broke")
         with (
             patch.dict(GOLDEN_SETUP, {"readme_526_basic_hands": [["a"]]}),
-            patch(f"{__name__}._run_seeded_simulator_in_directory", return_value=failed) as run,
+            patch(
+                f"{__name__}._run_seeded_simulator_in_directory", return_value=failed
+            ) as run,
             self.assertRaisesRegex(
                 AssertionError,
                 "(?s)Setup step 1 of golden case readme_526_basic_hands"
