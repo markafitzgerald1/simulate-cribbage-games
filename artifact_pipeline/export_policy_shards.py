@@ -138,22 +138,26 @@ def _write_shard(
     }
 
 
+def open_approved(manifest_path: Path, manifest_sha256: str) -> SixLayerPolicy:
+    """Load the policy, checking every file, only if its manifest is approved."""
+    # The shards carry no fallback, so a later legacy edit does not matter.
+    policy = SixLayerPolicy(manifest_path, rows_only=True)
+    # The digest is of the bytes the loader parsed, not of a separate read.
+    if policy.manifest_sha256 != manifest_sha256:
+        policy.close()
+        raise ValueError("Policy manifest differs from its approved digest")
+    return policy
+
+
 def export(
     manifest_path: Path, manifest_sha256: str, values_folder: Path, output: Path
 ) -> str:
     """Write every shard and the index; return the index's SHA-256."""
-    manifest_bytes = manifest_path.read_bytes()
-    if _sha256(manifest_bytes) != manifest_sha256:
-        raise ValueError("Policy manifest differs from its approved digest")
     if output.exists() and any(output.iterdir()):
         raise ValueError(f"Output folder {output} must be empty")
     hands = get_canonical_hands()
     shards: list[dict[str, Any]] = []
-    # The shards carry no fallback, so a later legacy edit does not matter.
-    with SixLayerPolicy(manifest_path, rows_only=True) as policy:
-        # The loader reads the file again; it must have parsed the bytes hashed.
-        if policy.manifest_sha256 != manifest_sha256:
-            raise ValueError("Policy manifest changed while it was loaded")
+    with open_approved(manifest_path, manifest_sha256) as policy:
         values = load_values(values_folder, policy)
         for key in range(len(ROLES) * len(hands)):
             rows = policy.menu_rows(key)
@@ -177,8 +181,7 @@ def export(
         }
     # The policy's files are mapped, not copied, so a write to one during the
     # export would reach the shards. Loading it again checks every digest again.
-    with SixLayerPolicy(manifest_path, rows_only=True):
-        pass
+    open_approved(manifest_path, manifest_sha256).close()
     data = (json.dumps(index, sort_keys=True, separators=(",", ":")) + "\n").encode()
     (output / "shards.json").write_bytes(data)
     return _sha256(data)

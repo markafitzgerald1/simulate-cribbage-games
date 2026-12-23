@@ -249,7 +249,7 @@ class ExportTest(unittest.TestCase):
                 side_effect=swap_then_load,
             ):
                 self.manifest.write_bytes(self.original)
-                with self.assertRaisesRegex(ValueError, "changed while it was loaded"):
+                with self.assertRaisesRegex(ValueError, "approved digest"):
                     export(self.manifest, self.digest, self.values, self.root / "out")
 
     def test_a_later_legacy_edit_does_not_block_the_export(self):
@@ -272,10 +272,26 @@ class ExportTest(unittest.TestCase):
             path.write_bytes(data)
             check_values(rows, values)
 
-        with mock.patch.object(export_policy_shards, "check_values", change_then_check):
-            with self.assertRaisesRegex(ValueError, "digest"):
-                export(self.manifest, self.digest, self.values, self.root / "out")
-        self.assertFalse((self.root / "out" / "shards.json").exists())
+        def change_both_then_check(rows, values):
+            # A new manifest that agrees with the changed file is no better.
+            change_then_check(rows, values)
+            manifest = json.loads(self.original)
+            manifest["probabilities"]["sha256"] = hashlib.sha256(
+                path.read_bytes()
+            ).hexdigest()
+            self.manifest.write_text(json.dumps(manifest))
+
+        for change, message in (
+            (change_then_check, "digest mismatch"),
+            (change_both_then_check, "approved digest"),
+        ):
+            make_bundle(self.root / "bundle")
+            out = self.root / change.__name__
+            with self.subTest(message=message), mock.patch.object(
+                export_policy_shards, "check_values", change
+            ), self.assertRaisesRegex(ValueError, message):
+                export(self.manifest, self.digest, self.values, out)
+            self.assertFalse((out / "shards.json").exists())
 
     def test_export_is_byte_reproducible(self):
         first = export(self.manifest, self.digest, self.values, self.root / "first")
