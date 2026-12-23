@@ -43,6 +43,9 @@ PINNED_DIGESTS = Path(__file__).resolve().parents[1] / "native/cfr/digests.json"
 MINIMUM_FREE_BYTES = 16 * 1000**3
 # Menus and offsets alone, for `build-inputs`, are about 1.3 GB.
 INPUTS_FREE_BYTES = 2 * 1000**3
+# With the trees, for `build-inputs --trees`, they are about 8.8 GB. A fresh
+# runner has about 14 GB free, less than a solve's floor.
+TREES_FREE_BYTES = 11 * 1000**3
 BUILD_ORDER = ("menus", "offsets", "trees")
 CONVERGED, PAUSED = 0, 3
 CONVERGED_OUTPUTS = ("policy.bin", "support.bin", "solve.json", "curve.jsonl")
@@ -271,9 +274,10 @@ class SolveJob:
             raise RuntimeError(f"expected one digest record, got {len(found)}")
         return dict(found[0])
 
-    def build_inputs(self, names: Sequence[str] = BUILD_ORDER) -> dict[str, str]:
+    def build_inputs(
+        self, names: Sequence[str] = BUILD_ORDER, needed: int = MINIMUM_FREE_BYTES
+    ) -> dict[str, str]:
         """Build the named prior-independent inputs and match their pins."""
-        needed = MINIMUM_FREE_BYTES if "trees" in names else INPUTS_FREE_BYTES
         free = shutil.disk_usage(self.arguments.output).free
         if free < needed:
             raise RuntimeError(f"only {free} bytes free; this step needs {needed}")
@@ -401,7 +405,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments.output.mkdir(parents=True, exist_ok=True)
     job = SolveJob(arguments)
     if arguments.command == "build-inputs":
-        built = job.build_inputs(BUILD_ORDER if arguments.trees else BUILD_ORDER[:2])
+        built = (
+            job.build_inputs(BUILD_ORDER, TREES_FREE_BYTES)
+            if arguments.trees
+            else job.build_inputs(BUILD_ORDER[:2], INPUTS_FREE_BYTES)
+        )
         print(json.dumps(built, sort_keys=True))
     else:
         print(job.run())

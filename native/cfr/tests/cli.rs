@@ -370,6 +370,37 @@ fn values_writes_the_costs_and_binds_their_inputs() {
     assert_eq!(record, expected);
 }
 
+/// Digests describe the bytes a computation used only if no menu or tree
+/// changed while it ran, and an error of its own passes through.
+#[test]
+fn inputs_changed_during_the_work_are_refused() {
+    let (_, dir, _) = small_folder("changed-inputs");
+    let (digests, result) = driver::with_unchanged_inputs(&dir, || Ok(7)).unwrap();
+    assert_eq!(result, 7);
+    assert_eq!(
+        digests,
+        [("menus", FILES), ("trees", 1820)].map(|(name, count)| driver::folder_sha256(
+            &dir.join(name),
+            count
+        )
+        .unwrap())
+    );
+    for name in ["menus", "trees"] {
+        let path = dir.join(name).join("5.bin");
+        let changed = driver::with_unchanged_inputs(&dir, || {
+            let mut bytes = std::fs::read(&path)?;
+            bytes.push(1);
+            std::fs::write(&path, bytes)
+        });
+        let message = changed.unwrap_err().to_string();
+        assert!(message.contains("changed while"), "{name}: {message}");
+    }
+    let failed = driver::with_unchanged_inputs(&dir, || {
+        Err::<(), _>(std::io::Error::other("the work failed"))
+    });
+    assert_eq!(failed.unwrap_err().to_string(), "the work failed");
+}
+
 /// `support` reports a missing tree file, or a directory in its place, as an
 /// I/O error with exit status 1.
 #[test]

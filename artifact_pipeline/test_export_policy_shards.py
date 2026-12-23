@@ -263,6 +263,20 @@ class ExportTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Fallback identity"):
             SixLayerPolicy(self.manifest)
 
+    def test_rejects_a_policy_changed_during_the_export(self):
+        path = self.root / "bundle" / "probabilities.bin"
+
+        def change_then_check(rows, values):
+            data = bytearray(path.read_bytes())
+            data[:6] = struct.pack("<3H", 0, 500, 500)
+            path.write_bytes(data)
+            check_values(rows, values)
+
+        with mock.patch.object(export_policy_shards, "check_values", change_then_check):
+            with self.assertRaisesRegex(ValueError, "digest"):
+                export(self.manifest, self.digest, self.values, self.root / "out")
+        self.assertFalse((self.root / "out" / "shards.json").exists())
+
     def test_export_is_byte_reproducible(self):
         first = export(self.manifest, self.digest, self.values, self.root / "first")
         second = export(self.manifest, self.digest, self.values, self.root / "second")

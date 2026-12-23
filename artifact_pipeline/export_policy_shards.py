@@ -175,6 +175,10 @@ def export(
             "behavioral_fingerprint": policy.behavioral_fingerprint,
             "shards": shards,
         }
+    # The policy's files are mapped, not copied, so a write to one during the
+    # export would reach the shards. Loading it again checks every digest again.
+    with SixLayerPolicy(manifest_path, rows_only=True):
+        pass
     data = (json.dumps(index, sort_keys=True, separators=(",", ":")) + "\n").encode()
     (output / "shards.json").write_bytes(data)
     return _sha256(data)

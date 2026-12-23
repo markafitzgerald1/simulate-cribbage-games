@@ -34,7 +34,9 @@ The first command after the build checks the menus, offsets and trees against
 which names the SHA-256 of every input it read, after checking each seat's
 total against the policy's exact certificate. The export refuses values
 computed from any other bytes than the approved bundle's and the pinned
-trees', and values that are not on exactly the supported rows.
+trees', and values that are not on exactly the supported rows. Both commands
+check the large files' digests again at the end, so a change during a run stops
+them.
 
 The manual workflow `export-policy-shards.yml` runs exactly that on the bundle
 named by `examples/fixed-play-inputs.json`, the pins the measured table used,
@@ -106,8 +108,10 @@ means no value.
 Every row with the support flag has a value for every legal card, and no other
 row has any. That includes rows after a card the policy never makes, where the
 stored counts are mostly an even split: the solver weights its average by the
-player's own earlier choices, so those rows never got a trained one. After such
-a card a reader should show the values, not the counts. A cost does not assume
+player's own earlier choices, and stores an even split where those weights
+total zero. The counts alone cannot tell such a row from a trained one, because
+a zero count can also be a small chance rounded away. After a card with a zero
+count a reader should show the values, not the counts. A cost does not assume
 the player follows the policy afterwards, because that would charge the card
 for coin-flip play later in the hand.
 

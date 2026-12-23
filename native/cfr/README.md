@@ -193,7 +193,9 @@ hundredths of a point, rounded half up, with 254 for 2.54 points or more and
 255 at decisions the opponent's policy never leads to; the
 [shard contract](../../docs/policy-shards.md) says what the costs mean. Its
 record holds the SHA-256 of every input and the exact certificate, so a reader
-can refuse values made from other bytes. It reads the trees about ten times.
+can refuse values made from other bytes. It reads the trees about ten times, so
+it hashes the menus and trees before and after, and writes nothing if they
+changed.
 
 `digests` prints the SHA-256 of each output. For the menu and tree folders it
 prints the SHA-256 of the per-file digests, one per line in file order. The

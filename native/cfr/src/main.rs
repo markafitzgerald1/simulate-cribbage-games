@@ -289,13 +289,16 @@ fn values(options: &Options) -> std::io::Result<()> {
     check_certifiable(&chance)?;
     let policy_bytes = std::fs::read(policy_path)?;
     let policy = read_policy(&policy_bytes)?;
-    let menus = Menus::load(&options.output)?;
-    check_policy(&menus, &policy)?;
-    check_trees(&options.output)?;
-    let game = Game::new(&menus, &chance);
-    let trees = TreeFiles(&options.output);
-    let exact = certificate(&game, &trees, &policy);
-    let values = play_values(&game, &trees, &policy);
+    let ([menus_digest, trees_digest], (offsets, exact, values)) =
+        driver::with_unchanged_inputs(&options.output, || {
+            let menus = Menus::load(&options.output)?;
+            check_policy(&menus, &policy)?;
+            let game = Game::new(&menus, &chance);
+            let trees = TreeFiles(&options.output);
+            let exact = certificate(&game, &trees, &policy);
+            let values = play_values(&game, &trees, &policy);
+            Ok((offsets_bytes(&menus), exact, values))
+        })?;
     assert_eq!(
         values.totals,
         [exact.upper, -exact.lower],
@@ -303,9 +306,9 @@ fn values(options: &Options) -> std::io::Result<()> {
     );
     let record = format!(
         "{{\"menus_sha256\":\"{}\",\"trees_sha256\":\"{}\",\"offsets_sha256\":\"{}\",\"prior_sha256\":\"{}\",\"policy_sha256\":\"{}\",\"values_sha256\":\"{}\",\"pone_best_response\":{},\"dealer_best_response\":{},\"denominator\":{},\"exposure\":{}}}\n",
-        driver::folder_sha256(&options.output.join("menus"), FILES)?,
-        driver::folder_sha256(&options.output.join("trees"), 1820)?,
-        driver::sha256(&offsets_bytes(&menus)),
+        menus_digest,
+        trees_digest,
+        driver::sha256(&offsets),
         driver::sha256(&prior_bytes),
         driver::sha256(&policy_bytes),
         driver::sha256(&values.costs),

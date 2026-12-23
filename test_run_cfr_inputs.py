@@ -255,15 +255,27 @@ class SolveJobTest(JobFixture):
                 run_cfr_inputs.main(arguments)
 
     def test_build_inputs_needs_less_disk_than_a_solve(self) -> None:
-        usage = mock.Mock(free=run_cfr_inputs.INPUTS_FREE_BYTES - 1)
-        with mock.patch.object(run_cfr_inputs.shutil, "disk_usage", return_value=usage):
-            with self.assertRaisesRegex(RuntimeError, "bytes free"):
-                run_cfr_inputs.main(self.build_arguments())
-        usage = mock.Mock(free=run_cfr_inputs.INPUTS_FREE_BYTES)
-        with mock.patch.dict("os.environ", self.environment), mock.patch(
-            "sys.stdout"
-        ), mock.patch.object(run_cfr_inputs.shutil, "disk_usage", return_value=usage):
-            self.assertEqual(run_cfr_inputs.main(self.build_arguments()), 0)
+        # A fresh runner has about 14 GB free, which must be enough for the
+        # trees without a solve's checkpoints.
+        self.assertLess(run_cfr_inputs.TREES_FREE_BYTES, 13 * 1000**3)
+        for flags, floor in (
+            ([], run_cfr_inputs.INPUTS_FREE_BYTES),
+            (["--trees"], run_cfr_inputs.TREES_FREE_BYTES),
+        ):
+            arguments = [*self.build_arguments(), *flags]
+            for free, enough in ((floor - 1, False), (floor, True)):
+                with self.subTest(flags=flags, free=free), mock.patch.dict(
+                    "os.environ", self.environment
+                ), mock.patch("sys.stdout"), mock.patch.object(
+                    run_cfr_inputs.shutil,
+                    "disk_usage",
+                    return_value=mock.Mock(free=free),
+                ):
+                    if enough:
+                        self.assertEqual(run_cfr_inputs.main(arguments), 0)
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "bytes free"):
+                            run_cfr_inputs.main(arguments)
 
     def test_a_command_is_required(self) -> None:
         with mock.patch("sys.stderr"), self.assertRaises(SystemExit):

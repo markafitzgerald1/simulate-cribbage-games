@@ -20,6 +20,7 @@
 //! * `policy.bin`, `solve.json`: the final policy once the target is met;
 //!   `solve.json` is written last and marks the solve finished.
 
+use super::menus::FILES;
 use super::solve::{Certificate, Game, POLICY_UNITS, Solver, Trees};
 use sha2::{Digest, Sha256};
 use std::io;
@@ -50,6 +51,28 @@ pub fn folder_sha256(dir: &Path, count: usize) -> io::Result<String> {
         .map(|file_index| Ok(sha256(&std::fs::read(dir.join(format!("{file_index}.bin")))?) + "\n"))
         .collect::<io::Result<Vec<String>>>()?;
     Ok(sha256(lines.concat().as_bytes()))
+}
+
+/// Run `work` on `dir`'s menus and trees and return their folder digests with
+/// its result, or an error if either folder's bytes changed meanwhile. The
+/// trees are read many times, so one digest alone could describe other bytes
+/// than the work used.
+pub fn with_unchanged_inputs<T>(
+    dir: &Path,
+    work: impl FnOnce() -> io::Result<T>,
+) -> io::Result<([String; 2], T)> {
+    let digests = || -> io::Result<[String; 2]> {
+        let menus = folder_sha256(&dir.join("menus"), FILES)?;
+        Ok([menus, folder_sha256(&dir.join("trees"), 1820)?])
+    };
+    let before = digests()?;
+    let result = work()?;
+    if digests()? != before {
+        return Err(io::Error::other(
+            "the menus or trees changed while they were in use",
+        ));
+    }
+    Ok((before, result))
 }
 
 fn f64_bytes(values: &[f64]) -> Vec<u8> {
