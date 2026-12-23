@@ -214,9 +214,12 @@ class TestFixedPlayRelease(unittest.TestCase):
         release = next(
             step
             for step in jobs["release-artifact"]["steps"]
-            if step.get("name") == "Publish rolling release"
+            if step.get("name") == "Publish play snapshot"
         )
-        self.assertEqual(set(release["with"]["files"].split()), set(names.values()))
+        arguments = release["run"].replace("\\\n", " ").split("--bind")[0].split()
+        notes, *assets = arguments[arguments.index("expected-play-points") + 1 :]
+        self.assertTrue(notes.endswith(".gate.md"), notes)
+        self.assertEqual({Path(asset).name for asset in assets}, set(names.values()))
 
         legacy_bytes, current_bytes = legacy.read_bytes(), current.read_bytes()
         for path, content, wrong_content in (
