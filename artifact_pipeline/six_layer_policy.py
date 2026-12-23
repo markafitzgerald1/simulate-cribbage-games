@@ -13,6 +13,7 @@ import random
 import struct
 from typing import Any, Mapping, TypeGuard, cast
 
+from artifact_pipeline.legacy_engine import has_current_heuristic
 from artifact_pipeline.pegging import (
     DEALER,
     ROLES,
@@ -36,15 +37,6 @@ CATEGORIES = (
     "forced",
     "missing_menu_fallback",
 )
-LEGACY_SOURCE = Path(__file__).resolve().parent.parent / "simulate_cribbage_games.py"
-# Older bytes of that file whose pegging heuristic is still the current one,
-# with the commit each is from. A bundle pins the file it was made with, so
-# without its hash here a later edit elsewhere in the file would block it.
-# test_legacy_versions.py requires every one to hold the same heuristic code
-# as the current file; if it ever differs, rebuild the bundle instead.
-OLDER_LEGACY_SOURCES = {
-    "046dfdf8e30aface453db07da9be3eb95505d875f4e6eb4fec5a78587eddeeb1": "72eb8a5",
-}
 HANDS = get_canonical_hands()
 HAND_INDICES: dict[tuple[int, ...], int] = {
     hand: index for index, hand in enumerate(HANDS)
@@ -197,16 +189,20 @@ def _go_actor(actor: int, last: int, passed: set[int]) -> tuple[int, bool]:
 
 
 def _validate_fallback(fallback: Mapping[str, Any]) -> None:
-    sources = (
-        hashlib.sha256(LEGACY_SOURCE.read_bytes()).hexdigest(),
-        *OLDER_LEGACY_SOURCES,
-    )
-    if (
-        fallback.get("identity") != "legacy-heuristic-v1"
-        or fallback.get("fingerprint") != policy_fingerprint(LegacyHeuristicPolicy())
-        or fallback.get("source_sha256") not in sources
+    """Accept only a fallback that plays as this process's heuristic does."""
+    source = fallback.get("source_sha256")
+    for field, valid in (
+        ("identity", fallback.get("identity") == "legacy-heuristic-v1"),
+        (
+            "fingerprint",
+            fallback.get("fingerprint") == policy_fingerprint(LegacyHeuristicPolicy()),
+        ),
+        ("source_sha256", isinstance(source, str) and has_current_heuristic(source)),
     ):
-        raise ValueError("Fallback identity differs from the accepted legacy engines")
+        if not valid:
+            raise ValueError(
+                f"Fallback identity differs from the running legacy engine: {field}"
+            )
 
 
 def _validate_shapes(
