@@ -13,6 +13,7 @@ import random
 import struct
 from typing import Any, Mapping, TypeGuard, cast
 
+from artifact_pipeline.legacy_engine import has_current_heuristic
 from artifact_pipeline.pegging import (
     DEALER,
     ROLES,
@@ -188,19 +189,20 @@ def _go_actor(actor: int, last: int, passed: set[int]) -> tuple[int, bool]:
 
 
 def _validate_fallback(fallback: Mapping[str, Any]) -> None:
-    legacy = Path(__file__).resolve().parent.parent / "simulate_cribbage_games.py"
-    expected = (
-        "legacy-heuristic-v1",
-        policy_fingerprint(LegacyHeuristicPolicy()),
-        hashlib.sha256(legacy.read_bytes()).hexdigest(),
-    )
-    actual = (
-        fallback.get("identity"),
-        fallback.get("fingerprint"),
-        fallback.get("source_sha256"),
-    )
-    if actual != expected:
-        raise ValueError("Fallback identity differs from the current legacy engine")
+    """Accept only a fallback that plays as this process's heuristic does."""
+    source = fallback.get("source_sha256")
+    for field, valid in (
+        ("identity", fallback.get("identity") == "legacy-heuristic-v1"),
+        (
+            "fingerprint",
+            fallback.get("fingerprint") == policy_fingerprint(LegacyHeuristicPolicy()),
+        ),
+        ("source_sha256", isinstance(source, str) and has_current_heuristic(source)),
+    ):
+        if not valid:
+            raise ValueError(
+                f"Fallback identity differs from the running legacy engine: {field}"
+            )
 
 
 def _validate_shapes(

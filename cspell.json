@@ -21,10 +21,12 @@
   ],
   "dictionaries": ["python", "softwareTerms"],
   "words": [
+    "asname",
     "getrusage",
     "kibibytes",
     "maxrss",
     "killpg",
+    "orelse",
     "PYTHONUNBUFFERED",
     "RUSAGE",
     "byteswap",

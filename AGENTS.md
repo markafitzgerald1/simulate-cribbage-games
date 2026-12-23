@@ -485,6 +485,27 @@ attempt to format, lint, refactor, reorganize, modernize, or mechanically clean
 up `simulate_cribbage_games.py`. Do not run auto-formatters or bulk lint fixes
 over that file.
 
+A pinned CFR bundle names the SHA-256 of the legacy file it was made with, so
+every edit to that file, however unrelated, would stop the bundle from loading.
+Name the replaced version in `OLDER_LEGACY_SOURCES` in
+`artifact_pipeline/legacy_engine.py` if an approved bundle still pins it, and
+store its bytes under `artifact_pipeline/legacy_sources/` as `<sha256>.py.gz`.
+The loader then requires the parsed code an import runs, and every function the
+pegging heuristic reaches by name, to be the same in both files. Parse bytes,
+not decoded text, because a declared encoding can turn a comment into code.
+Running both on sampled states is not enough by itself: a changed tie between
+long runs got past 200,000 of them. If the code differs, the bundle needs
+rebuilding and a new approval; never drop the check. A bundle's hash can name
+an older file, so anything that must notice a change in the running heuristic,
+such as a checkpoint, has to identify the code that runs. A hash of the file on
+disk does not: an import can find another copy first or use stale bytecode, and
+the file can change after the import. So pipeline code gets the simulator only
+from `legacy_engine.py`, which reads the file once and runs, hashes and
+compares those bytes. The pipeline's own modules are still imported in the
+ordinary way, so a digest of their files must also check that their cached
+bytecode is what the source compiles to. A shell with bytecode writing turned
+off hides such bugs, so a test of one must write the bytecode itself.
+
 When artifact-pipeline comparisons call into `simulate_cribbage_games.py`, first
 add focused coverage for every legacy function, class, constant, and execution
 path used by that comparison. Do not use full-game comparison harnesses as a
