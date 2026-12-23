@@ -447,22 +447,29 @@ run the full Python validation set.
 Nested simulations started by `play_based_on_simulation` and
 `player_select_kept_cards_based_on_simulation` seat the current hand's pone as
 nested first pone. Pass the parent's scores in current-hand order using
-`pone_is_parent_game_first_pone`. Before the seat-flip fix, odd hands received
-swapped scores.
+`pone_is_parent_game_first_pone`. Before the seat-flip fix (#267), even-numbered
+hands received swapped scores.
 
 A play rollout replays the cut and the plays so far, so pass it the scores
-from the start of the hand. The live score counts those points twice, which can
-end a rollout before it tries its candidate and so rank an illegal card.
+from the start of the hand (#268). The live score counts those points twice,
+which can end a rollout before it tries its candidate and so rank an
+illegal card.
 
 `test_legacy_golden_outputs.py` compares normalized output exactly for any
 legacy edit. Its golden files record current behavior, known bugs included, so a
 golden is never evidence of correctness: assert correct cribbage behavior in
 unit tests, and never write a unit test that expects a known bug. Its seeded,
 single-process cases run in a temporary working directory with an empty tally
-shelf. Regenerate only with `--regenerate <case>` for cases the edit is
-expected to change, after showing that every other case still matches. The two
-README commands with `--process-count 2` run with one process in this suite,
-which leaves multi-process paths uncovered.
+shelf, which a case may first fill with seeded setup commands: incomplete-game
+estimate lookups all miss on an empty shelf, so a test of that path without a
+tally step exercises only the miss branch. On timeout or another exception,
+the harness sends SIGTERM to the process group and gives Python's resource
+tracker time to unlink registered semaphores before sending SIGKILL. Defer
+SIGINT until the launcher has the child handle, since the new session no
+longer receives terminal Ctrl-C. Regenerate only with `--regenerate <case>` for
+cases the edit is expected to change, after showing that every other case still
+matches. The two README commands with `--process-count 2` run with one process
+in this suite, which leaves multi-process paths uncovered.
 
 Inserting lines into the legacy file shifts the pylint ratchet's line-keyed
 baseline. Confirm that the message multiset (symbol, object, column) is

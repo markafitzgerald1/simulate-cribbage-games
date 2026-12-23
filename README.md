@@ -527,11 +527,12 @@ above):
 
 `test_legacy_golden_outputs.py` runs most of these in CI at small, seeded game
 counts and compares their normalized output (timing figures and trailing
-newlines) exactly with `tests/golden/legacy/`. Commands with `--process-count 2` run with one
-process there, and infinite runs use a small count. It does not run the
-multi-hand command with incomplete-game estimates or the two interactive
-play-against commands. The golden files record current behavior, not correct
-behavior.
+newlines) exactly with `tests/golden/legacy/`. Commands with `--process-count 2`
+run with one process there, and infinite runs use a small count. The multi-hand
+case with incomplete-game estimates first tallies 2,000 seeded games in the
+same working directory and hides play actions during the measured game. The
+suite skips the two interactive play-against commands. The golden files record
+current behavior.
 
 - Simulate play of 10 reasonably well discarded and played hands of cribbage: `python simulate_cribbage_games.py --game-count 10`;
 - Simulate play of 10 reasonably well discarded and played games of cribbage: `python simulate_cribbage_games.py --game-count 10 --unlimited-hands-per-game`;
@@ -754,7 +755,7 @@ behavior.
 ## Fixed past product bugs
 
 - 2026-11-27: Runs with `--process-count` greater than 1 crashed with `TypeError: 'in <string>' requires string as left operand, not tuple` and then never exited when the tally shelf was empty, which is the state the setup step above creates. The `__main__` block located the open shelf in the tuple of worker arguments with its `.index()` method, which compares by equality, and an empty shelf equals the empty statistics dictionary that comes before it, so the statistics dictionary was replaced by the shelf's path. The first worker to report its statistics raised while holding the statistics lock, leaving the other workers blocked and the parent waiting for them. The shelf is now located by identity, and `test_legacy_multiprocess.py` runs two workers against an empty shelf ([#278](https://github.com/markafitzgerald1/simulate-cribbage-games/issues/278)).
-- 2023-02-12T17:37-05: `python simulate_cribbage_games.py --first-dealer-dealt-cards 9♦,T♠,7♦,5♥,J♥,A♥ --first-dealer-kept-cards T♠,5♥,J♥,A♥ --initial-play-actions K♥ --select-each-post-initial-play --hide-first-pone-hands --hide-first-dealer-hands --hide-play-actions --game-count 20000 --games-per-update 2000 --initial-pone-score 118 --initial-dealer-score 119` was reported as rating 5♥, an immediate first-dealer win, the worst play at -1.00000 ± 0.00000 game points. That output was correct: the coach prints first pone minus first dealer and lists the deciding seat's best option last, so -1 is first dealer's best result. The report led to a real bug, fixed in [#267](https://github.com/markafitzgerald1/simulate-cribbage-games/issues/267): simulation-based play and discard passed swapped scores to their nested simulations in odd hands.
+- 2023-02-12T17:37-05: `python simulate_cribbage_games.py --first-dealer-dealt-cards 9♦,T♠,7♦,5♥,J♥,A♥ --first-dealer-kept-cards T♠,5♥,J♥,A♥ --initial-play-actions K♥ --select-each-post-initial-play --hide-first-pone-hands --hide-first-dealer-hands --hide-play-actions --game-count 20000 --games-per-update 2000 --initial-pone-score 118 --initial-dealer-score 119` was reported as rating 5♥, an immediate first-dealer win, the worst play at -1.00000 ± 0.00000 game points. That output was correct: the coach prints first pone minus first dealer and lists the deciding seat's best option last, so -1 is first dealer's best result. The report led to a real bug, fixed in [#267](https://github.com/markafitzgerald1/simulate-cribbage-games/issues/267): simulation-based play and discard passed swapped scores to their nested simulations in even-numbered hands.
 - 2021-07-08T00:08-04: Runs with `--process-count` greater than 1 crashed with `TypeError: cannot pickle '_gdbm.gdbm' object`, because the open tally shelf was passed to the worker processes. Workers now receive the shelf's path and open it themselves ([#153](https://github.com/markafitzgerald1/simulate-cribbage-games/pull/153), 2026-09-24).
 - 'Go' `PlayActionComponents`s render with a `false` class where no class should be in the HTML Element.
 - 'Go' `VisibleHandCard`s render lower than non-'Go' `VisibleHandCard`s in Firefox 89.0.2 but not in Safari 14.1.1 or Chrome 91.0.4472.114 (arm).

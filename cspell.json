@@ -24,6 +24,7 @@
     "asname",
     "getrusage",
     "kibibytes",
+    "killpg",
     "maxrss",
     "killpg",
     "orelse",
