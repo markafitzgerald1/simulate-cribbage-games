@@ -31,7 +31,12 @@ from artifact_pipeline.analytical_solver import (  # noqa: E402
     get_card_removal_weight,
     run_analytical_ibr,
 )
-from artifact_pipeline.play_lines import OpeningLines, build_lines  # noqa: E402
+from artifact_pipeline.play_lines import (
+    LINES_V1,
+    OpeningLines,
+    build_lines,
+    lines_version,
+)  # noqa: E402
 from artifact_pipeline.pegging import (  # noqa: E402
     DEALER,
     PONE,
@@ -57,7 +62,7 @@ from artifact_pipeline.promotion_gate import (  # noqa: E402
 
 DEFAULT_OUTPUT_PATH = "expected_play_points.json"
 DEFAULT_CLIENT_OUTPUT_PATH = "expected_play_points.client.json"
-DEFAULT_LINES_OUTPUT_PATH = "expected_play_points.lines.json"
+DEFAULT_LINES_OUTPUT_PATH = LINES_V1
 GENERATION_METHOD = "artifact_pipeline.generate_play_table.v3"
 
 
@@ -629,7 +634,9 @@ def _write_json(path: str, data: Mapping[str, object], compact: bool = False) ->
 def _write_lines(lines_path: str, means_path: str, full: Mapping[str, Any]) -> None:
     """Hash the written client bytes and report reproducible companion sizes."""
     with open(means_path, "rb") as means_file:
-        lines = build_lines(full, means_file.read())
+        lines = build_lines(
+            full, means_file.read(), version=lines_version(os.path.basename(lines_path))
+        )
     _write_json(lines_path, lines, compact=True)
     with open(lines_path, "rb") as lines_file:
         lines_bytes = lines_file.read()

@@ -84,6 +84,12 @@
     "unseeded",
     "winpty",
     "worktree",
-    "worktrees"
+    "worktrees",
+    "fchmod",
+    "FSIZE",
+    "getrlimit",
+    "hardlink",
+    "RLIMIT",
+    "setrlimit"
   ]
 }

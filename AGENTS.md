@@ -670,10 +670,12 @@ default.
 The expected-play pipeline is separate from the expected-crib pipeline.
 Its [opening-lines companion](docs/pegging-lines.md) observes the first two
 actual selections in the final frozen-policy measurement simulations. Dealer
-delta means condition on the opponent lead, including every response; modal
-response frequency uses that lead's count. Retain thin cells with counts and
-null mean/SE, and hash exact client means bytes. Published rounded SEs are not
-checkpoint moments. Keep the companion in the same release publication call.
+delta means condition on the opponent lead, including every response. V1 keeps
+the modal reply. V2 exports all observed reply counts in rank order and checks
+that they sum to that lead's count. Retain thin cells with counts and null
+mean/SE, and hash exact client means bytes. Published rounded SEs are not
+checkpoint moments. The generation job stages both schemas. Follow the lines
+contract and the #289 prerequisite before publishing v2 with its paired assets.
 
 `generate_play_table.py` uses the analytical `E(h +/- c)` solution as its
 initial discard policy, trains a rank-only hidden-information pegging policy by
