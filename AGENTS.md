@@ -371,7 +371,10 @@ was over ten times slower. Splitting work over child processes avoids the
 contention too, which is why the menus test runs four. Keep nextest configured
 by its command only, because a `.config/nextest.toml` default filter narrows a
 run whose command looks complete. Line coverage counts a line that holds only a
-`?` error branch as missed, so keep each `?` on a line that also runs when the call succeeds. The generator's outputs are pinned by
+`?` error branch as missed, so keep each `?` on a line that also runs when the call succeeds. A generic function is
+compiled separately for each set of concrete types, and every closure has its
+own type. The gate passes only if one of those copies runs every line, so keep
+a generic function's branches in plain functions that it calls. The generator's outputs are pinned by
 digest, so a change that reorders a floating-point sum, or lets a sum cross
 threads, is a behavior change even when every test passes: it can alter the
 policy's low bits, so it needs the full-size check, and a re-pin and fresh
@@ -966,6 +969,8 @@ in either order (Mark's choice, 2026-11-27). Distinct matches draw independent
 deal pairs, so variances add when summing their estimates. Mirrored win rates
 sum to one with zero variance because they use the same observations. Adding
 or removing a rung leaves estimates for the other matches unchanged.
+Do not start the match tests with `&` from a script: a non-interactive shell
+makes such jobs ignore SIGINT, so the interrupt tests fail for no real reason.
 Fork workers to inherit CFR policies' memory maps and give each worker a
 contiguous range of pairs. Read a worker's private temporary result file
 after it exits successfully. A worker killed partway through a write can
@@ -1156,9 +1161,27 @@ CI combines their default-suite data with artifact data instead.
 
 Browser policy shards ([their format](docs/policy-shards.md)) read rows only
 through `SixLayerPolicy.menu_rows`, the one place that maps a menu record to
-its global row, offset and support byte; do not re-derive that mapping in
-another module. The export keeps every row, including those the seat's own
-zero-count actions cannot reach: the app's review needs a row after a player
-leaves the policy, and the app must replay the solver's event rules exactly,
-since a history recorded differently finds no row. The trainer checked its
-port by enumerating every feasible opponent keep for real shards.
+its global row, offset and support byte, and find a menu's part of any other
+per-action array through its `menu_slots`; do not re-derive that mapping in
+another module. Their values are best responses to the policy, never the
+policy's own continuation, and measure pegging margin, own points minus the
+opponent's. A digest taken before and after a long computation does not prove
+which bytes it used, because a file can change and be put back between them:
+hash the bytes as they are read, or work from a copy. The solver weights its
+stored average by the player's own earlier choices, so after a card the policy
+never makes the rows are mostly even splits, and following them would charge
+that card for coin-flip play later. For the same reason never read an even
+split there as the solver's advice. A reached decision's payoffs can all be
+zero, so record reach separately from payoff. Measure the largest real value
+before fixing a stored number's width, and stop rather than clamp above it: a
+draft that capped costs at one byte's 2.54 points hid 5% of them. Keep `native/cfr/src/values.rs`
+apart from the certificate's code: the equality of their totals is evidence
+only while they are two computations. That total needs the four-of-a-kind
+hands, which have no rows, and Dealer's bound has the opposite sign. The
+exporter opens the bundle with `rows_only`, because the manifest pins the
+legacy engine's source and any later edit to that file otherwise blocks an
+export that has no fallback. The export keeps every row, including those the
+seat's own zero-count actions cannot reach: the app's review needs a row after
+a player leaves the policy, and the app must replay the solver's event rules
+exactly, since a history recorded differently finds no row. The trainer checked
+its port by enumerating every feasible opponent keep for real shards.
