@@ -17,6 +17,9 @@ for every real choice either player makes during the play.
   array.
 - **the CFR+ mixture policy and its exact certificate.**
 - **the counterfactual support bits.**
+- **values:** what every card of every decision costs against the best one,
+  when the opponent plays the policy and the player plays as well as possible
+  afterwards.
 
 **Why 1,820 and 3,640.** Hands are rank-only: nothing in the play scores by
 suit, so suits are dropped. A four-card hand is then a multiset of ranks,
@@ -73,6 +76,13 @@ Each part of the evidence lives in this repository:
 - **Support** (`support.rs`): on a small game, the support bits are checked
   against a replay of each policy that walks every deal from the rules and
   never reads the trees.
+- **Values** (`values.rs`): on a small game with several deals behind both
+  seats' decisions, every card's cost is checked against a replay that groups
+  the deals by public history and never reads the trees, including decisions
+  after a card the policy never makes. A second test checks that following the
+  policy afterwards would give other costs. The code shares none of the
+  certificate's, and the command refuses to write unless each seat's total
+  equals the certificate's exact best response.
 - **Determinism:** the numerical outputs (regrets, averages and so the policy)
   do not depend on the thread count (`bytes_do_not_depend_on_thread_count`);
   only the measured seconds in certificates and `curve.jsonl` vary between
@@ -119,6 +129,7 @@ and a re-pin and fresh certificates if the bytes change.
 | `solve.rs` | the CFR+ iteration, the rounded policy, the exact `i128` certificate |
 | `driver.rs` | checkpoints, `policy-N.bin`, `certificate-N.json`, `policy.bin` |
 | `support.rs` | `support.bin` |
+| `values.rs` | `values.bin`, one byte per action in the policy's order; `values.json` binds it to its inputs |
 
 The solve driver's behavior:
 
@@ -155,6 +166,7 @@ $B offsets --output OUT
 $B trees   --output OUT [--range START..END]
 $B solve   --output OUT --prior PRIOR.bin [--pause-after-seconds S]
 $B support --output OUT (--policy POLICY.bin --prior PRIOR.bin)...
+$B values  --output OUT --policy POLICY.bin --prior PRIOR.bin
 $B digests --output OUT
 ```
 
@@ -175,6 +187,13 @@ following policy `k`, reaches that decision with positive weight under prior
 as `solve` does (the certificate's mass limit applies to `solve` alone), and any
 policy that does not hold exactly 1,000 units in every menu. The shipped chain
 passes one pair, the solved policy with the prior it was solved on.
+
+`values` needs the menu and tree folders. It writes each card's cost in
+hundredths of a point, rounded half up, with 254 for 2.54 points or more and
+255 at decisions the opponent's policy never leads to; the
+[shard contract](../../docs/policy-shards.md) says what the costs mean. Its
+record holds the SHA-256 of every input and the exact certificate, so a reader
+can refuse values made from other bytes. It reads the trees about ten times.
 
 `digests` prints the SHA-256 of each output. For the menu and tree folders it
 prints the SHA-256 of the per-file digests, one per line in file order. The

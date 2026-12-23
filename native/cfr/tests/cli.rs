@@ -8,9 +8,10 @@ mod common;
 use cfr_inputs::driver::{self, Outcome};
 use cfr_inputs::game::canonical;
 use cfr_inputs::menus::{self, FILES, NIL};
-use cfr_inputs::solve::Solver;
+use cfr_inputs::solve::{Solver, certificate};
 use cfr_inputs::support::{Pair, support};
 use cfr_inputs::trees::{Menus, Tree, offsets_bytes};
+use cfr_inputs::values::play_values;
 use common::{Small, SmallTrees, small};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -299,26 +300,88 @@ fn small_folder(name: &str) -> (Small, PathBuf, String) {
     (small_game, dir, prior)
 }
 
+/// The even split at every decision, and the file it is written to.
+fn uniform_policy(small_game: &Small, dir: &Path) -> (Vec<u16>, String) {
+    let game = small_game.game();
+    let actions = usize::try_from(small_game.menus.actions).unwrap();
+    let uniform = Solver::new(&game, vec![0.0; actions], vec![0.0; actions]).rounded(&game);
+    let path = dir.join("uniform-policy.bin");
+    let bytes: Vec<u8> = uniform
+        .iter()
+        .flat_map(|units| units.to_le_bytes())
+        .collect();
+    std::fs::write(&path, bytes).unwrap();
+    (uniform, path.to_str().unwrap().to_owned())
+}
+
+/// `values` writes the library's costs, and a record that names every input's
+/// digest and the certificate's exact numbers.
+#[test]
+fn values_writes_the_costs_and_binds_their_inputs() {
+    let (small_game, dir, prior) = small_folder("values");
+    let (policy, policy_path) = uniform_policy(&small_game, &dir);
+    let out = dir.to_str().unwrap();
+    let (_, stderr) = expect(&["values", "--output", out, "--prior", &prior], 1);
+    assert!(
+        stderr.contains("exactly one --policy and one --prior"),
+        "{stderr}"
+    );
+    let args = [
+        "values",
+        "--output",
+        out,
+        "--policy",
+        &policy_path,
+        "--prior",
+        &prior,
+    ];
+    expect(&args, 0);
+
+    let game = small_game.game();
+    let trees = SmallTrees(&small_game.trees);
+    let costs = std::fs::read(dir.join("values.bin")).unwrap();
+    assert_eq!(costs, play_values(&game, &trees, &policy).costs);
+    let exact = certificate(&game, &trees, &policy);
+    let file = |path: &Path| driver::sha256(&std::fs::read(path).unwrap());
+    let digests = [
+        (
+            "menus",
+            driver::folder_sha256(&dir.join("menus"), FILES).unwrap(),
+        ),
+        (
+            "trees",
+            driver::folder_sha256(&dir.join("trees"), 1820).unwrap(),
+        ),
+        ("offsets", driver::sha256(&offsets_bytes(&small_game.menus))),
+        ("prior", file(Path::new(&prior))),
+        ("policy", file(Path::new(&policy_path))),
+        ("values", driver::sha256(&costs)),
+    ]
+    .map(|(name, digest)| format!("\"{name}_sha256\":\"{digest}\""));
+    let expected = format!(
+        "{{{},\"pone_best_response\":{},\"dealer_best_response\":{},\"denominator\":{},\"exposure\":{}}}\n",
+        digests.join(","),
+        exact.upper,
+        -exact.lower,
+        exact.denominator,
+        exact.exposure()
+    );
+    let record = std::fs::read_to_string(dir.join("values.json")).unwrap();
+    assert_eq!(record, expected);
+}
+
 /// `support` reports a missing tree file, or a directory in its place, as an
 /// I/O error with exit status 1.
 #[test]
 fn support_reports_a_missing_tree_file() {
     let (small_game, dir, prior) = small_folder("no-tree");
-    let game = small_game.game();
-    let actions = usize::try_from(small_game.menus.actions).unwrap();
-    let uniform = Solver::new(&game, vec![0.0; actions], vec![0.0; actions]).rounded(&game);
-    let policy = dir.join("uniform-policy.bin");
-    let bytes: Vec<u8> = uniform
-        .iter()
-        .flat_map(|units| units.to_le_bytes())
-        .collect();
-    std::fs::write(&policy, bytes).unwrap();
+    let (_, policy) = uniform_policy(&small_game, &dir);
     let args = [
         "support",
         "--output",
         dir.to_str().unwrap(),
         "--policy",
-        policy.to_str().unwrap(),
+        &policy,
         "--prior",
         &prior,
     ];
