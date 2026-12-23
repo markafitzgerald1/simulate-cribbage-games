@@ -15,13 +15,17 @@ assert the rules. A golden that changes because a bug was fixed is
 regenerated, and its diff is reviewed. Comparison is exact after normalizing
 timing figures in the simulator's performance lines and trailing newlines.
 
-Known recorded defects:
+Fixed defects:
 
 - #267: in the second, fourth and later hands (where the players have swapped
-  roles), simulation-based play, simulation-based discard and the
-  play coach pass the nested simulation the scores in the game's original
-  seat order instead of the current hand's pone-dealer order. Cases B, C and
-  E reach an odd hand and record this.
+  roles), simulated discards, simulated play and their coaches now seed the
+  nested game in the current hand's pone-dealer order. Cases B, C and E
+  exercise the seat swap.
+- #268: automated play and the play coach seed rollouts before the cut so
+  replaying the starter and earlier plays counts heels and pegging once.
+  Cases B and E exercise play rollouts.
+- #269: discard rollouts can read position tallies. Only outer games update
+  them. The position-tally regressions check the shelf and its write count.
 
 README smoke-test coverage. Case names carry the README line number each
 command had when the suite was written (2026-11-26):
@@ -787,6 +791,32 @@ class TestPlayRolloutScores(unittest.TestCase):
                     third_hand, r"!Pair for 2 points for Dealer\. \[109-121\]"
                 )
 
+    def test_automated_play_stays_within_31(self) -> None:
+        args = [
+            "--game-count",
+            "1",
+            "--unlimited-hands-per-game",
+            "--initial-pone-score",
+            "104",
+            "--initial-dealer-score",
+            "74",
+            "--first-pone-play-based-on-simulations",
+            "3",
+            "--first-dealer-play-based-on-simulations",
+            "3",
+        ]
+        # With this seed a rollout that counts earlier points again ends the game
+        # before it tries its candidate, so an illegal card can rank first.
+        with patch(
+            f"{__name__}.SEED_PREFIX",
+            SEED_PREFIX.replace("random.seed(12345)", "random.seed(523)"),
+        ):
+            returncode, output = run_seeded_simulator(args)
+        self.assertEqual(returncode, 0, output)
+        counts = [int(count) for count in re.findall(r" plays \S+ for (\d+)", output)]
+        self.assertTrue(counts, output)
+        self.assertLessEqual(max(counts), 31, output)
+
 
 def assert_case_matches_golden(test_case: unittest.TestCase, case_name: str) -> None:
     """Assert that running ``case_name`` matches its committed golden file."""
@@ -859,6 +889,58 @@ class TestPositionTallies(unittest.TestCase):
                 self.assertEqual(len(shelf), hands_played)
                 for position, tally in shelf.items():
                     self.assertEqual(sum(tally[:2]), 1, position)
+
+    def test_discard_rollouts_leave_unvisited_position_unchanged(self) -> None:
+        from simulate_cribbage_games import GameScoreResultsTallies, Tally
+
+        args = [
+            "--game-count",
+            "1",
+            "--unlimited-hands-per-game",
+            "--first-pone-discard-based-on-simulations",
+            "1",
+            "--first-dealer-discard-based-on-simulations",
+            "1",
+            "--tally-start-of-hand-position-results",
+        ]
+        untouched_position = "109-117[D]"
+        original_tally = GameScoreResultsTallies(Tally(1), Tally(0), Tally(1), Tally(0))
+        with tempfile.TemporaryDirectory() as temp_dir:
+            shelf_path = os.path.join(temp_dir, TALLY_SHELF_NAME)
+            with shelve.open(shelf_path, flag="c") as shelf:
+                shelf[untouched_position] = original_tally
+            code = SEED_PREFIX.format(
+                script_path=repr(str(SIMULATOR_SCRIPT)), args=args
+            )
+            result = subprocess.run(
+                [sys.executable, "-c", code],
+                cwd=temp_dir,
+                env={**os.environ, "PYTHONHASHSEED": "0", "PYTHONPATH": str(REPO_ROOT)},
+                encoding="utf-8",
+                capture_output=True,
+                check=False,
+                timeout=CASE_TIMEOUT_SECONDS,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            # Only outer hands show the starter. Count writes even for zero tallies.
+            hands_played = result.stdout.count("Cut/starter card is:")
+            # The CLI pickles new tallies under its __main__ module.
+            with (
+                patch.object(
+                    sys.modules["__main__"],
+                    "GameScoreResultsTallies",
+                    GameScoreResultsTallies,
+                    create=True,
+                ),
+                shelve.open(shelf_path, flag="r") as shelf,
+            ):
+                self.assertEqual(shelf[untouched_position], original_tally)
+                self.assertEqual(sum(shelf["117[D]-109"][:2]), 1)
+                self.assertEqual(len(shelf), hands_played + 1)
+            self.assertEqual(
+                result.stdout.count("game results tallies incremented to"),
+                hands_played,
+            )
 
 
 class TestReadmeSmokeGoldenOutputsPart1(unittest.TestCase):

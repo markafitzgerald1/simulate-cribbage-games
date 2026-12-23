@@ -12,7 +12,13 @@ from artifact_pipeline.export_uncertainty import (
 )
 from artifact_pipeline.generate_play_table import positive_int
 from artifact_pipeline.pegging import ROLES, canonical_hand_key, get_canonical_hands
-from artifact_pipeline.play_lines import build_lines, decode_lines
+from artifact_pipeline.play_lines import (
+    LINES_V1,
+    LINES_V2,
+    build_lines,
+    decode_lines,
+    lines_version,
+)
 
 
 def verify_bundle(
@@ -22,13 +28,20 @@ def verify_bundle(
     full_bytes, means = paths["full"].read_bytes(), paths["means"].read_bytes()
     full = read_json(full_bytes)
     sidecar = decode_sidecar(paths["sidecar"].read_bytes(), means)
-    lines = decode_lines(paths["lines"].read_bytes(), means)
+    lines_path = paths["lines"]
+    lines_bytes = lines_path.read_bytes()
+    version = lines_version(lines_path.name)
+    if lines_path.name not in (LINES_V1, LINES_V2):
+        version = (
+            2 if read_json(lines_bytes).get("schema") == "expected-play-lines.v2" else 1
+        )
+    lines = decode_lines(lines_bytes, means, version=version)
     metadata = full["__metadata__"]
     if metadata.get("policy_manifest_sha256") != manifest_sha256:
         raise ValueError("Bundle policy manifest differs from its approved pin")
     if sidecar != build_sidecar("play", full_bytes, means):
         raise ValueError("Sidecar differs from this full measurement")
-    if lines != build_lines(full, means):
+    if lines != build_lines(full, means, version=version):
         raise ValueError("Opening lines differ from this full measurement")
     if release_samples is not None:
         expected = {canonical_hand_key(hand) for hand in get_canonical_hands()}

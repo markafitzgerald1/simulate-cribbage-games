@@ -1,5 +1,7 @@
 {
   "input_run_id": 45528665715,
+  "input_artifact_id": 14983523638,
+  "input_archive_sha256": "0c03fa3ed42379d1c5650638269587ff1b24e2d532860ccd8db97ea8ba7057d8",
   "policy_manifest_sha256": "bc096b75f956c2091c3be73cfe2d9eec0157c87bc30ef6e11e0b283e1007171b",
-  "description": "Pinned from bundle-cfr-inputs.yml run 45528665715, which bundled generate-cfr-inputs.yml run 45322543914: that bundle run's id, and the policy_manifest_sha256 its job summary printed. Change both values together, only from one such run. Never pin from local files."
+  "description": "Pinned from bundle-cfr-inputs.yml run 45528665715, which bundled generate-cfr-inputs.yml run 45322543914. Pin the manifest from the job summary and the artifact ID and ZIP digest from the same run's Actions API. Change the pins together."
 }
