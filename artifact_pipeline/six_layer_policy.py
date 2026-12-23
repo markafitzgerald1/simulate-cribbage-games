@@ -36,6 +36,14 @@ CATEGORIES = (
     "forced",
     "missing_menu_fallback",
 )
+# Older bytes of simulate_cribbage_games.py whose pegging heuristic still makes
+# the current file's choices, with the commit each is from. A bundle pins the
+# file it was made with, so without its hash here a later edit elsewhere in the
+# file would block it. test_legacy_versions.py runs every one against the
+# current file; if choices ever differ, rebuild the bundle instead.
+OLDER_LEGACY_SOURCES = {
+    "046dfdf8e30aface453db07da9be3eb95505d875f4e6eb4fec5a78587eddeeb1": "72eb8a5",
+}
 HANDS = get_canonical_hands()
 HAND_INDICES: dict[tuple[int, ...], int] = {
     hand: index for index, hand in enumerate(HANDS)
@@ -189,18 +197,16 @@ def _go_actor(actor: int, last: int, passed: set[int]) -> tuple[int, bool]:
 
 def _validate_fallback(fallback: Mapping[str, Any]) -> None:
     legacy = Path(__file__).resolve().parent.parent / "simulate_cribbage_games.py"
-    expected = (
-        "legacy-heuristic-v1",
-        policy_fingerprint(LegacyHeuristicPolicy()),
+    sources = (
         hashlib.sha256(legacy.read_bytes()).hexdigest(),
+        *OLDER_LEGACY_SOURCES,
     )
-    actual = (
-        fallback.get("identity"),
-        fallback.get("fingerprint"),
-        fallback.get("source_sha256"),
-    )
-    if actual != expected:
-        raise ValueError("Fallback identity differs from the current legacy engine")
+    if (
+        fallback.get("identity") != "legacy-heuristic-v1"
+        or fallback.get("fingerprint") != policy_fingerprint(LegacyHeuristicPolicy())
+        or fallback.get("source_sha256") not in sources
+    ):
+        raise ValueError("Fallback identity differs from the accepted legacy engines")
 
 
 def _validate_shapes(

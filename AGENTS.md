@@ -485,6 +485,15 @@ attempt to format, lint, refactor, reorganize, modernize, or mechanically clean
 up `simulate_cribbage_games.py`. Do not run auto-formatters or bulk lint fixes
 over that file.
 
+A pinned CFR bundle names the SHA-256 of the legacy file it was made with, so
+every edit to that file, however unrelated, would stop the bundle from loading.
+Name the replaced version in `OLDER_LEGACY_SOURCES` in
+`artifact_pipeline/six_layer_policy.py` if an approved bundle still pins it,
+and store its bytes under `artifact_pipeline/fixtures/legacy/` as
+`<sha256>.py.gz`. `test_legacy_versions.py` then checks that both files make
+the same pegging choices. If they do not, the bundle needs rebuilding and a new
+approval; never drop the check.
+
 When artifact-pipeline comparisons call into `simulate_cribbage_games.py`, first
 add focused coverage for every legacy function, class, constant, and execution
 path used by that comparison. Do not use full-game comparison harnesses as a
