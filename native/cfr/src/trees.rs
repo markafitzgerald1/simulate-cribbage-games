@@ -83,12 +83,16 @@ impl Menus {
         menus
     }
 
+    /// The bytes of all menu files `dir/menus/{k}.bin`, in file order.
+    pub fn read_files(dir: &Path) -> io::Result<Vec<Vec<u8>>> {
+        (0..FILES)
+            .map(|file_index| std::fs::read(dir.join("menus").join(format!("{file_index}.bin"))))
+            .collect()
+    }
+
     /// Read all menu files from `dir/menus/{k}.bin`.
     pub fn load(dir: &Path) -> io::Result<Menus> {
-        let files = (0..FILES)
-            .map(|file_index| std::fs::read(dir.join("menus").join(format!("{file_index}.bin"))))
-            .collect::<io::Result<Vec<_>>>()?;
-        Ok(Menus::from_files(&files))
+        Ok(Menus::from_files(&Menus::read_files(dir)?))
     }
 
     /// Global menu index for the player to act in `s`.
@@ -248,9 +252,12 @@ impl Tree {
         }
     }
 
+    pub fn read_bytes(dir: &Path, pone_index: usize) -> io::Result<Vec<u8>> {
+        std::fs::read(dir.join("trees").join(format!("{pone_index}.bin")))
+    }
+
     pub fn read(dir: &Path, pone_index: usize) -> io::Result<Tree> {
-        let bytes = std::fs::read(dir.join("trees").join(format!("{pone_index}.bin")))?;
-        Ok(Tree::from_bytes(&bytes))
+        Ok(Tree::from_bytes(&Tree::read_bytes(dir, pone_index)?))
     }
 }
 

@@ -233,6 +233,8 @@ pub fn play_values(game: &Game, trees: &dyn Trees, policy: &[u16]) -> PlayValues
 mod tests {
     use super::*;
 
+    /// The bytes are the file format, so they are written out here: a test in
+    /// terms of the constants would pass with any other cap.
     #[test]
     fn costs_round_half_up_and_stop_at_the_cap() {
         for (shortfall, reach, byte) in [
@@ -244,18 +246,19 @@ mod tests {
             (1, 1, 100),
             // 2.535 rounds up to 254, and nothing reaches NO_VALUE.
             (2_534_999, 1_000_000, 253),
-            (507, 200, COST_CAP),
-            (254, 100, COST_CAP),
-            (509, 200, COST_CAP),
-            (255, 100, COST_CAP),
-            (254, 1, COST_CAP),
+            (507, 200, 254),
+            (254, 100, 254),
+            (509, 200, 254),
+            (255, 100, 254),
+            (254, 1, 254),
         ] {
             assert_eq!(cost_byte(shortfall, reach), byte, "{shortfall}/{reach}");
         }
+        assert_eq!((COST_CAP, NO_VALUE), (254, 255));
         // The largest inputs the prior's mass limit allows: no overflow, and
         // a difference far below what f64 could hold still decides the byte.
         let reach = i128::from(super::super::solve::MASS_LIMIT) * 1_000_000_000;
-        assert_eq!(cost_byte(254 * reach, reach), COST_CAP);
+        assert_eq!(cost_byte(254 * reach, reach), 254);
         assert_eq!(cost_byte(reach / 200, reach), 1);
         assert_eq!(cost_byte(reach / 200 - 1, reach), 0);
     }

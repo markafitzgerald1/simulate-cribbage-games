@@ -183,23 +183,26 @@ so the work can be split across jobs. `trees` needs every menu file.
 `support` takes one to eight `--policy`/`--prior` pairs and sets one bit per
 pair, in the order given: bit `k` of a menu's byte says whether the opponent,
 following policy `k`, reaches that decision with positive weight under prior
-`k`. It refuses a prior with no weight or with weight on an impossible deal,
-as `solve` does (the certificate's mass limit applies to `solve` alone), and any
-policy that does not hold exactly 1,000 units in every menu. The shipped chain
-passes one pair, the solved policy with the prior it was solved on.
+`k`. It refuses a prior with no weight or with weight on an impossible deal, as
+`solve` does (the certificate's mass limit applies to `solve` and `values`, not
+here), and any policy that does not hold exactly 1,000 units in every menu. The
+shipped chain passes one pair, the solved policy with the prior it was solved
+on.
 
 `values` needs the menu and tree folders. It writes each card's cost in
-hundredths of a point, rounded half up, with 254 for 2.54 points or more and
-255 at decisions the opponent's policy never leads to; the
+hundredths of a point of pegging margin, rounded half up, with 254 for 2.54
+points or more and 255 at decisions the opponent's policy never leads to; the
 [shard contract](../../docs/policy-shards.md) says what the costs mean. Its
-record holds the SHA-256 of every input and the exact certificate, so a reader
-can refuse values made from other bytes. It reads the trees about ten times, so
-it hashes the menus and trees before and after, and writes nothing if they
-changed.
+record holds the SHA-256 of every input, so a reader can refuse values made
+from other bytes, and the certificate's two best-response totals, their
+denominator and the exposure. It refuses the priors `solve` refuses, the mass
+limit included. It reads the trees about ten times and checks each against its
+first digest every time, so it stops if one changes.
 
-`digests` prints the SHA-256 of each output. For the menu and tree folders it
-prints the SHA-256 of the per-file digests, one per line in file order. The
-printed values can be compared with `digests.json`.
+`digests` prints the SHA-256 of the menus, trees, offsets, policy and support
+in the output folder; `values.json` holds its own digests. For the menu and
+tree folders it prints the SHA-256 of the per-file digests, one per line in
+file order. The printed values can be compared with `digests.json`.
 
 ## Hosted run
 

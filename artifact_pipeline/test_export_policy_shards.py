@@ -1,10 +1,12 @@
 """Export the synthetic fixture bundle and read the shards back."""
 
 import contextlib
+import functools
 import gzip
 import hashlib
 import io
 import json
+import mmap
 from pathlib import Path
 import random
 import struct
@@ -21,7 +23,7 @@ from artifact_pipeline.export_policy_shards import (
     summarize,
 )
 from artifact_pipeline.pegging import ROLES, PolicyView, get_canonical_hands
-from artifact_pipeline.six_layer_policy import SixLayerPolicy
+from artifact_pipeline.six_layer_policy import SixLayerPolicy, verified_component
 from artifact_pipeline.test_fixed_policy_fixtures import FIXTURE, bind, make_bundle
 from artifact_pipeline.test_six_layer_policy import temporary_directory
 
@@ -99,7 +101,9 @@ def decode_shard(payload: bytes, magic: bytes = b"CPS2") -> list[tuple]:
     return rows
 
 
-class ExportTest(unittest.TestCase):
+class BundleTestCase(unittest.TestCase):
+    """Give each test the fixture bundle, its values and its pins."""
+
     def setUp(self):
         self.root = Path(self.enterContext(temporary_directory()))
         (self.root / "bundle").mkdir()
@@ -114,6 +118,8 @@ class ExportTest(unittest.TestCase):
             )
         )
 
+
+class ExportTest(BundleTestCase):
     def test_layout_is_pinned_byte_for_byte(self):
         rows = [(0, (2, 5), (1000, 0), True), (0x31, (0, 3, 9), (250, 0, 750), False)]
         columns = (
@@ -262,36 +268,6 @@ class ExportTest(unittest.TestCase):
         export(self.manifest, digest, self.values, self.root / "out")
         with self.assertRaisesRegex(ValueError, "Fallback identity"):
             SixLayerPolicy(self.manifest)
-
-    def test_rejects_a_policy_changed_during_the_export(self):
-        path = self.root / "bundle" / "probabilities.bin"
-
-        def change_then_check(rows, values):
-            data = bytearray(path.read_bytes())
-            data[:6] = struct.pack("<3H", 0, 500, 500)
-            path.write_bytes(data)
-            check_values(rows, values)
-
-        def change_both_then_check(rows, values):
-            # A new manifest that agrees with the changed file is no better.
-            change_then_check(rows, values)
-            manifest = json.loads(self.original)
-            manifest["probabilities"]["sha256"] = hashlib.sha256(
-                path.read_bytes()
-            ).hexdigest()
-            self.manifest.write_text(json.dumps(manifest))
-
-        for change, message in (
-            (change_then_check, "digest mismatch"),
-            (change_both_then_check, "approved digest"),
-        ):
-            make_bundle(self.root / "bundle")
-            out = self.root / change.__name__
-            with self.subTest(message=message), mock.patch.object(
-                export_policy_shards, "check_values", change
-            ), self.assertRaisesRegex(ValueError, message):
-                export(self.manifest, self.digest, self.values, out)
-            self.assertFalse((out / "shards.json").exists())
 
     def test_export_is_byte_reproducible(self):
         first = export(self.manifest, self.digest, self.values, self.root / "first")
@@ -454,10 +430,135 @@ class MenuRowsTest(unittest.TestCase):
                 policy.select_rank(view, random.Random(0))
 
     def test_a_closed_policy_yields_no_rows(self):
-        policy = SixLayerPolicy(self.manifest)
-        policy.close()
-        with self.assertRaisesRegex(RuntimeError, "closed"):
-            policy.menu_rows(0)
+        for rows_only in (False, True):
+            policy = SixLayerPolicy(self.manifest, rows_only=rows_only)
+            buffers = vars(policy)["_buffers"]
+            self.assertTrue(buffers)
+            policy.close()
+            # The copies are about 0.4 GB for the full policy.
+            self.assertFalse(buffers)
+            for read in (policy.menu_rows, policy.menu_slots):
+                with self.subTest(rows_only=rows_only, read=read.__name__):
+                    with self.assertRaisesRegex(RuntimeError, "closed"):
+                        read(0)
+
+
+class ChangedFilesTest(BundleTestCase):
+    """Use only the bytes that were checked, whatever the files become."""
+
+    def test_a_file_changed_during_the_export_never_reaches_a_shard(self):
+        # One test for a change that stays and one that is put back at once:
+        # checking the files again at the end would miss the second.
+        export(self.manifest, self.digest, self.values, self.root / "clean")
+        clean = self.contents(self.root / "clean")
+        read_rows = SixLayerPolicy.menu_rows
+        changes = {
+            "probabilities.bin": struct.pack("<3H", 0, 500, 500),
+            "support.bin": b"\0",
+        }
+        for name, data in changes.items():
+            path = self.root / "bundle" / name
+            original = path.read_bytes()
+            self.assertNotEqual(original[: len(data)], data)
+
+            def read_changed(policy, key, *, put_back, files=(path, data, original)):
+                with files[0].open("r+b") as file:
+                    file.write(files[1])
+                rows = read_rows(policy, key)
+                if put_back:
+                    files[0].write_bytes(files[2])
+                return rows
+
+            for put_back in (True, False):
+                out = self.root / f"{name}-{put_back}"
+                with self.subTest(name=name, put_back=put_back), mock.patch.object(
+                    SixLayerPolicy,
+                    "menu_rows",
+                    functools.partialmethod(read_changed, put_back=put_back),
+                ):
+                    export(self.manifest, self.digest, self.values, out)
+                    self.assertEqual(self.contents(out), clean)
+            path.write_bytes(original)
+
+    def test_a_menu_changed_during_the_export_is_refused(self):
+        # Menus are read again when their rows are, so a changed one must fail.
+        menu = self.root / "bundle" / json.loads(self.original)["menus"][0]["file"]
+        data = menu.read_bytes()
+
+        def change_then_load(folder, policy, load=export_policy_shards.load_values):
+            menu.write_bytes(bytes([data[0] ^ 1]) + data[1:])
+            return load(folder, policy)
+
+        with mock.patch.object(export_policy_shards, "load_values", change_then_load):
+            with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                export(self.manifest, self.digest, self.values, self.root / "out")
+        self.assertFalse((self.root / "out" / "shards.json").exists())
+
+    def test_every_component_is_used_as_it_was_when_checked(self):
+        # Each file is wrong whenever it is not being checked.
+        export(self.manifest, self.digest, self.values, self.root / "clean")
+        checked = set()
+
+        def check_then_change(root, spec, copy=False, *, real=verified_component):
+            path = root / spec["file"]
+            data = path.read_bytes()
+            path.write_bytes(originals.setdefault(path, data))
+            result = real(root, spec, copy)
+            if data:
+                checked.add(path.name)
+                with path.open("r+b") as file:
+                    file.write(bytes(byte ^ 1 for byte in originals[path]))
+            return result
+
+        originals = {}
+        with mock.patch(
+            "artifact_pipeline.six_layer_policy.verified_component", check_then_change
+        ):
+            export(self.manifest, self.digest, self.values, self.root / "out")
+        self.assertEqual(
+            self.contents(self.root / "out"), self.contents(self.root / "clean")
+        )
+        manifest = json.loads(self.original)
+        names = {Path(menu["file"]).name for menu in manifest["menus"]}
+        names |= {"probabilities.bin", "offsets.bin", "support.bin", "prior.bin"}
+        self.assertEqual(checked, names)
+
+    def contents(self, folder):
+        """Return every file's bytes by its name in the folder."""
+        return {
+            str(path.relative_to(folder)): path.read_bytes()
+            for path in folder.rglob("*")
+            if path.is_file()
+        }
+
+    def test_playing_maps_the_files_so_that_workers_share_them(self):
+        self.assertEqual(self.held_types(rows_only=False), {mmap.mmap})
+        self.assertEqual(self.held_types(rows_only=True), {bytes})
+
+    def held_types(self, **options):
+        """Return the types of all file data a policy loads, and of what it holds."""
+        types = set()
+
+        def record(*args):
+            data = verified_component(*args)
+            types.add(type(data))
+            return data
+
+        with mock.patch(
+            "artifact_pipeline.six_layer_policy.verified_component", record
+        ), SixLayerPolicy(self.manifest, **options) as policy:
+            policy.menu_rows(self.first_key())
+            held = vars(policy)
+            self.assertTrue(held["_buffers"] and held["_cache"])
+            for name in ("_buffers", "_cache"):
+                types.update(map(type, held[name].values()))
+        return types
+
+    def first_key(self):
+        """Return the first own hand that has a menu."""
+        menu = json.loads(self.original)["menus"][0]
+        hand = get_canonical_hands().index(tuple(menu["own_hand"]))
+        return ROLES.index(menu["role"]) * 1820 + hand
 
 
 if __name__ == "__main__":

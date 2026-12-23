@@ -25,6 +25,7 @@
     "kibibytes",
     "maxrss",
     "killpg",
+    "mkfifo",
     "PYTHONUNBUFFERED",
     "RUSAGE",
     "byteswap",

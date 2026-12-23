@@ -33,10 +33,15 @@ The first command after the build checks the menus, offsets and trees against
 `native/cfr/digests.json`. The second writes `values.bin` and `values.json`,
 which names the SHA-256 of every input it read, after checking each seat's
 total against the policy's exact certificate. The export refuses values
-computed from any other bytes than the approved bundle's and the pinned
-trees', and values that are not on exactly the supported rows. Both commands
-check the large files' digests again at the end, so a change during a run stops
-them.
+computed from any other bytes than the approved bundle's and the pinned trees',
+and values that are not on exactly the supported rows. Both commands use only
+bytes whose digests they checked: `values` checks each tree every time it reads
+it, and the export works from its own copies. A file changed during a run
+therefore stops the command or has no effect, even if it is put back. The
+exception is the pair of files `values` writes: the export checks them against
+each other and against the inputs they name, but it cannot tell whether the
+program that wrote them computed the costs correctly. So compute them just
+before the export, with the same source, as the workflow does.
 
 The manual workflow `export-policy-shards.yml` runs exactly that on the bundle
 named by `examples/fixed-play-inputs.json`, the pins the measured table used,
@@ -98,12 +103,14 @@ a content change.
 
 ## Values
 
-A value says what a card costs, in points of pegging over the whole hand,
+A value says what a card costs, in expected pegging margin over the whole hand,
 against the best card at the same decision, when the opponent plays the
-published policy and the player plays as well as possible afterwards. It is
-stored in hundredths of a point, rounded half up from exact integers: the
-best card is 0, 254 means the rounded cost is 2.54 points or more, and 255
-means no value.
+published policy and the player plays as well as possible afterwards. The
+margin is the player's pegging points minus the opponent's, so a card that
+gives the opponent two points costs as much as one that gives up two of the
+player's own. It is stored in hundredths of a point, rounded half up from exact
+integers: the best card is 0, 254 means the rounded cost is 2.54 points or
+more, and 255 means no value.
 
 Every row with the support flag has a value for every legal card, and no other
 row has any. That includes rows after a card the policy never makes, where the

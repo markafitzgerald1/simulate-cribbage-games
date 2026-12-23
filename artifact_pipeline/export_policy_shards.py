@@ -30,9 +30,9 @@ DESCRIPTION = (
     "Rank-only CFR pegging policy for one seat and original four-card keep, "
     "rounded to integer counts out of 1000. Trained against a fixed discard "
     "population that was not jointly refined with it. A value is what a card "
-    "costs against the best card, in hundredths of a point of pegging, when "
-    "the opponent plays this policy and the player plays as well as possible "
-    "afterwards. Values are against this policy only, not a perfect opponent, "
+    "costs against the best card, in hundredths of a point of expected pegging "
+    "margin, the player's points minus the opponent's, when the opponent plays "
+    "this policy and the player plays as well as possible afterwards. Values are against this policy only, not a perfect opponent, "
     "and ignore the player's discards and the starter."
 )
 
@@ -140,7 +140,9 @@ def _write_shard(
 
 def open_approved(manifest_path: Path, manifest_sha256: str) -> SixLayerPolicy:
     """Load the policy, checking every file, only if its manifest is approved."""
-    # The shards carry no fallback, so a later legacy edit does not matter.
+    # The shards carry no fallback, so a later legacy edit does not matter. Nor
+    # does a later change to the large files, which this copies. The menus are
+    # read again when needed, and checked again each time.
     policy = SixLayerPolicy(manifest_path, rows_only=True)
     # The digest is of the bytes the loader parsed, not of a separate read.
     if policy.manifest_sha256 != manifest_sha256:
@@ -179,9 +181,6 @@ def export(
             "behavioral_fingerprint": policy.behavioral_fingerprint,
             "shards": shards,
         }
-    # The policy's files are mapped, not copied, so a write to one during the
-    # export would reach the shards. Loading it again checks every digest again.
-    open_approved(manifest_path, manifest_sha256).close()
     data = (json.dumps(index, sort_keys=True, separators=(",", ":")) + "\n").encode()
     (output / "shards.json").write_bytes(data)
     return _sha256(data)

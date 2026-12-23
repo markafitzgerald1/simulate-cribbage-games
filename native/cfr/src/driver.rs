@@ -20,8 +20,9 @@
 //! * `policy.bin`, `solve.json`: the final policy once the target is met;
 //!   `solve.json` is written last and marks the solve finished.
 
-use super::menus::FILES;
 use super::solve::{Certificate, Game, POLICY_UNITS, Solver, Trees};
+use super::trees::{Menus, Tree};
+use rayon::prelude::*;
 use sha2::{Digest, Sha256};
 use std::io;
 use std::path::Path;
@@ -42,43 +43,67 @@ pub fn sha256(bytes: &[u8]) -> String {
         })
 }
 
+/// The SHA-256 hex digest of each of `dir/{0..count}.bin`, in file order.
+fn file_digests(dir: &Path, count: usize) -> io::Result<Vec<String>> {
+    (0..count)
+        .into_par_iter()
+        .map(|file_index| {
+            let bytes = std::fs::read(dir.join(format!("{file_index}.bin")));
+            bytes.map(|bytes| sha256(&bytes))
+        })
+        .collect()
+}
+
+/// SHA-256 of per-file hex digests, one per line in file order.
+fn digest_of(digests: &[String]) -> String {
+    let lines: Vec<String> = digests.iter().map(|digest| format!("{digest}\n")).collect();
+    sha256(lines.concat().as_bytes())
+}
+
 /// SHA-256 of the per-file SHA-256 hex digests of `dir/{0..count}.bin`, one
 /// per line in file order.
 pub fn folder_sha256(dir: &Path, count: usize) -> io::Result<String> {
-    use rayon::prelude::*;
-    let lines = (0..count)
-        .into_par_iter()
-        .map(|file_index| Ok(sha256(&std::fs::read(dir.join(format!("{file_index}.bin")))?) + "\n"))
-        .collect::<io::Result<Vec<String>>>()?;
-    Ok(sha256(lines.concat().as_bytes()))
+    Ok(digest_of(&file_digests(dir, count)?))
 }
 
-fn input_digests(dir: &Path) -> io::Result<[String; 2]> {
-    let menus = folder_sha256(&dir.join("menus"), FILES)?;
-    Ok([menus, folder_sha256(&dir.join("trees"), 1820)?])
+/// Load the menus with the folder digest of the very bytes they came from.
+pub fn load_menus(dir: &Path) -> io::Result<(Menus, String)> {
+    let files = Menus::read_files(dir)?;
+    let digests: Vec<String> = files.par_iter().map(|bytes| sha256(bytes)).collect();
+    Ok((Menus::from_files(&files), digest_of(&digests)))
 }
 
-fn require_inputs(dir: &Path, expected: &[String; 2]) -> io::Result<()> {
-    if input_digests(dir)? == *expected {
-        return Ok(());
+/// Trees read from `dir/trees/{p}.bin` on demand, each checked every time.
+/// A walk reads each tree many times, so a digest taken before or after it
+/// could describe other bytes than some pass used.
+pub struct CheckedTrees<'a> {
+    dir: &'a Path,
+    digests: Vec<String>,
+}
+
+impl CheckedTrees<'_> {
+    /// Take the digests that every later read must match.
+    pub fn open(dir: &Path) -> io::Result<CheckedTrees<'_>> {
+        let digests = file_digests(&dir.join("trees"), 1820)?;
+        Ok(CheckedTrees { dir, digests })
     }
-    Err(io::Error::other(
-        "the menus or trees changed while they were in use",
-    ))
+
+    /// The folder digest of the only bytes this source will return.
+    pub fn sha256(&self) -> String {
+        digest_of(&self.digests)
+    }
 }
 
-/// Run `work` on `dir`'s menus and trees and return their folder digests with
-/// its result, or an error if either folder's bytes changed meanwhile. The
-/// trees are read many times, so one digest alone could describe other bytes
-/// than the work used.
-pub fn with_unchanged_inputs<T>(
-    dir: &Path,
-    work: impl FnOnce() -> io::Result<T>,
-) -> io::Result<([String; 2], T)> {
-    let before = input_digests(dir)?;
-    let result = work()?;
-    require_inputs(dir, &before)?;
-    Ok((before, result))
+impl Trees for CheckedTrees<'_> {
+    fn tree(&self, pone_hand: usize) -> Tree {
+        let bytes = Tree::read_bytes(self.dir, pone_hand).expect("Tree read");
+        assert_eq!(
+            sha256(&bytes),
+            self.digests[pone_hand],
+            "tree {pone_hand} changed while it was in use"
+        );
+        Tree::from_bytes(&bytes)
+    }
 }
 
 fn f64_bytes(values: &[f64]) -> Vec<u8> {

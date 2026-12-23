@@ -1114,18 +1114,22 @@ through `SixLayerPolicy.menu_rows`, the one place that maps a menu record to
 its global row, offset and support byte, and find a menu's part of any other
 per-action array through its `menu_slots`; do not re-derive that mapping in
 another module. Their values are best responses to the policy, never the
-policy's own continuation. The solver weights its stored average by the
-player's own earlier choices, so after a card the policy never makes the rows
-are mostly even splits, and following them would charge that card for coin-flip
-play later. For the same reason never read an even split there as the solver's
-advice. A reached decision's payoffs can all be zero, so record reach
-separately from payoff. Keep `native/cfr/src/values.rs` apart from the
-certificate's code: the equality of their totals is evidence only while they
-are two computations. That total needs the four-of-a-kind hands, which have no
-rows, and Dealer's bound has the opposite sign. The exporter opens the bundle
-with `rows_only`, because the manifest pins the legacy engine's source and any
-later edit to that file otherwise blocks an export that has no fallback. The export keeps every row, including those the seat's own
-zero-count actions cannot reach: the app's review needs a row after a player
-leaves the policy, and the app must replay the solver's event rules exactly,
-since a history recorded differently finds no row. The trainer checked its
-port by enumerating every feasible opponent keep for real shards.
+policy's own continuation, and measure pegging margin, own points minus the
+opponent's. A digest taken before and after a long computation does not prove
+which bytes it used, because a file can change and be put back between them:
+hash the bytes as they are read, or work from a copy. The solver weights its
+stored average by the player's own earlier choices, so after a card the policy
+never makes the rows are mostly even splits, and following them would charge
+that card for coin-flip play later. For the same reason never read an even
+split there as the solver's advice. A reached decision's payoffs can all be
+zero, so record reach separately from payoff. Keep `native/cfr/src/values.rs`
+apart from the certificate's code: the equality of their totals is evidence
+only while they are two computations. That total needs the four-of-a-kind
+hands, which have no rows, and Dealer's bound has the opposite sign. The
+exporter opens the bundle with `rows_only`, because the manifest pins the
+legacy engine's source and any later edit to that file otherwise blocks an
+export that has no fallback. The export keeps every row, including those the
+seat's own zero-count actions cannot reach: the app's review needs a row after
+a player leaves the policy, and the app must replay the solver's event rules
+exactly, since a history recorded differently finds no row. The trainer checked
+its port by enumerating every feasible opponent keep for real shards.

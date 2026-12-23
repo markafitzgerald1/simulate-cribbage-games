@@ -2,7 +2,7 @@
 //! flushing each file under a temporary name before renaming it, so an
 //! interrupted run never leaves a partial file under a final name.
 
-use cfr_inputs::driver::{self, Outcome};
+use cfr_inputs::driver::{self, CheckedTrees, Outcome};
 use cfr_inputs::game::{canonical, feasible};
 use cfr_inputs::menus::{self, FILES};
 use cfr_inputs::solve::{Game, MASS_LIMIT, POLICY_UNITS, TreeFiles, certificate};
@@ -275,8 +275,11 @@ fn support(options: &Options) -> std::io::Result<()> {
 /// Compute what every card costs against the best one, the opponent playing
 /// `--policy` on `--prior`, and write `values.bin`, one byte per action in the
 /// policy's order. `values.json`, written last, binds those bytes to the
-/// SHA-256 of every input, and records the exact certificate of the same
-/// inputs, which the values' own totals must match before anything is written.
+/// SHA-256 of every input, and records each seat's best-response total from
+/// the certificate of the same inputs, their denominator and the exposure. The
+/// values' own totals must match those before anything is written.
+/// Those digests are of the bytes the computation used: each tree is checked
+/// every time it is read.
 fn values(options: &Options) -> std::io::Result<()> {
     let ([policy_path], [prior_path]) = (options.policies.as_slice(), options.priors.as_slice())
     else {
@@ -289,16 +292,12 @@ fn values(options: &Options) -> std::io::Result<()> {
     check_certifiable(&chance)?;
     let policy_bytes = std::fs::read(policy_path)?;
     let policy = read_policy(&policy_bytes)?;
-    let computed = driver::with_unchanged_inputs(&options.output, || {
-        let menus = Menus::load(&options.output)?;
-        check_policy(&menus, &policy)?;
-        let game = Game::new(&menus, &chance);
-        let trees = TreeFiles(&options.output);
-        let exact = certificate(&game, &trees, &policy);
-        let values = play_values(&game, &trees, &policy);
-        Ok((offsets_bytes(&menus), exact, values))
-    });
-    let ([menus_digest, trees_digest], (offsets, exact, values)) = computed?;
+    let (menus, menus_digest) = driver::load_menus(&options.output)?;
+    check_policy(&menus, &policy)?;
+    let game = Game::new(&menus, &chance);
+    let trees = CheckedTrees::open(&options.output)?;
+    let exact = certificate(&game, &trees, &policy);
+    let values = play_values(&game, &trees, &policy);
     assert_eq!(
         values.totals,
         [exact.upper, -exact.lower],
@@ -307,8 +306,8 @@ fn values(options: &Options) -> std::io::Result<()> {
     let record = format!(
         "{{\"menus_sha256\":\"{}\",\"trees_sha256\":\"{}\",\"offsets_sha256\":\"{}\",\"prior_sha256\":\"{}\",\"policy_sha256\":\"{}\",\"values_sha256\":\"{}\",\"pone_best_response\":{},\"dealer_best_response\":{},\"denominator\":{},\"exposure\":{}}}\n",
         menus_digest,
-        trees_digest,
-        driver::sha256(&offsets),
+        trees.sha256(),
+        driver::sha256(&offsets_bytes(&menus)),
         driver::sha256(&prior_bytes),
         driver::sha256(&policy_bytes),
         driver::sha256(&values.costs),

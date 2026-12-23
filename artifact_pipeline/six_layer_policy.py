@@ -88,8 +88,14 @@ def parse_manifest(data: bytes) -> dict[str, Any]:
     return document
 
 
-def verified_component(root: Path, spec: Mapping[str, Any]) -> Buffer:
-    """Map and hash the same open file; callers own the returned mapping."""
+def verified_component(
+    root: Path, spec: Mapping[str, Any], copy: bool = False
+) -> Buffer:
+    """Map and hash the same open file; callers own the returned mapping.
+
+    A mapping shows later writes to the file. With `copy` the hashed bytes are
+    the process's own instead, so nothing can change them.
+    """
     name, size, digest = spec.get("file"), spec.get("bytes"), spec.get("sha256")
     if (
         not isinstance(name, str)
@@ -107,9 +113,9 @@ def verified_component(root: Path, spec: Mapping[str, Any]) -> Buffer:
         raise ValueError("Invalid component size/digest")
     with (root / name).open("rb") as source:
         data: Buffer = (
-            mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ)
-            if source.seek(0, 2)
-            else b""
+            source.read()
+            if copy or not source.seek(0, 2)
+            else mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ)
         )
     if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
         close_component(data)
@@ -272,7 +278,9 @@ class SixLayerPolicy:
 
     With `rows_only` it reads the stored rows and refuses to choose a card. It
     then needs no fallback, so it accepts a bundle made before the last edit to
-    the legacy engine, whose source the manifest pins.
+    the legacy engine, whose source the manifest pins. It also holds copies of
+    the files rather than mappings, about 0.5 GB for the full policy, so every
+    row it returns is from the bytes whose digests it checked.
     """
 
     def __init__(
@@ -302,7 +310,7 @@ class SixLayerPolicy:
         with ExitStack() as resources:
             self._buffers = {}
             for name in ("probabilities", "offsets", "support", "prior"):
-                data = verified_component(path.parent, manifest[name])
+                data = verified_component(path.parent, manifest[name], rows_only)
                 resources.callback(close_component, data)
                 self._buffers[name] = data
             menus, starts, actions = self._validate_menus(path.parent, manifest)
@@ -343,7 +351,7 @@ class SixLayerPolicy:
             starts.append(rows)
             if key not in menus:
                 continue
-            data = verified_component(root, menus[key])
+            data = verified_component(root, menus[key], self._rows_only)
             try:
                 if len(data) % MENU.size:
                     raise ValueError("Truncated menu record")
@@ -406,7 +414,9 @@ class SixLayerPolicy:
 
     def _menu(self, key: int) -> Buffer:
         if key not in self._cache:
-            data = verified_component(self._index.root, self._index.menus[key])
+            data = verified_component(
+                self._index.root, self._index.menus[key], self._rows_only
+            )
             if len(self._cache) == self._index.cache_limit:
                 close_component(self._cache.popitem(last=False)[1])
             self._cache[key] = data
@@ -482,6 +492,8 @@ class SixLayerPolicy:
         menu's rows are stored one after the other, which loading checked, so
         the slice holds exactly `menu_rows(key)`'s actions, in its order.
         """
+        if self._resources is None:
+            raise RuntimeError("Six-layer policy is closed")
         first, end = self._index.starts[key : key + 2]
         return slice(self._offset(first), self._offset(end))
 
@@ -529,13 +541,14 @@ class SixLayerPolicy:
         return weights, bool(self._buffers["support"][row] & mask)
 
     def close(self) -> None:
-        """Release all mappings, including the bounded own-hand menu cache."""
+        """Release all mappings and copies, and the bounded own-hand menu cache."""
         for data in self._cache.values():
             close_component(data)
         self._cache.clear()
         if self._resources is not None:
             self._resources.close()
             self._resources = None
+            self._buffers.clear()
 
     def __enter__(self) -> SixLayerPolicy:
         return self
