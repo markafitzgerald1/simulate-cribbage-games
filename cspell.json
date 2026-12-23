@@ -26,6 +26,7 @@
     "kibibytes",
     "maxrss",
     "killpg",
+    "orelse",
     "PYTHONUNBUFFERED",
     "RUSAGE",
     "byteswap",

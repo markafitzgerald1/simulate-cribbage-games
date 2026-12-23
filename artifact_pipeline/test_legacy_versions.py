@@ -85,7 +85,9 @@ def heuristic_code(source):
     That is everything an import runs, and every function reachable by name
     from there, which includes DEFAULT_SELECT_PLAY. Only the bodies and plain
     parameters of the other functions are left out, and the `__main__` block,
-    which an import never runs. Positions and comments do not count.
+    which an import never runs. Positions and comments do not count. A function
+    looked up by a string would not be followed; the file has none today, and
+    adding one to the heuristic is itself a difference.
     """
     statements = ast.parse(source).body
     wanted = names_in(node for each in statements for node in import_time(each))
@@ -101,7 +103,7 @@ def heuristic_code(source):
             reached.add(name)
             wanted |= names_in(bodies)
     return [
-        ast.dump(node)
+        (getattr(each, "name", None), ast.dump(node))
         for each in statements
         for node in (
             [each] if getattr(each, "name", None) in reached else import_time(each)
@@ -178,6 +180,9 @@ class OlderLegacySourcesTest(unittest.TestCase):
         ):
             with self.subTest(line=line):
                 self.assertNotEqual(heuristic_code(f"{current}\n{line}\n"), code)
+        moved = current.replace("@cache\ndef cached_", "def cached_", 1)
+        self.assertNotEqual(moved, current)
+        self.assertNotEqual(heuristic_code(moved), code)
         for line in (
             "# note",
             "def unrelated(x): return play_pair(x, x)",
