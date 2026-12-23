@@ -35,10 +35,13 @@ def pack(*costs: int) -> bytes:
 
 
 def fixture_values() -> bytes:
-    """Costs for the checked-in rows: distinct where a row has support."""
+    """Costs for the checked-in rows: distinct where a row has support.
+
+    The first is 255, an ordinary cost that would mean no value in one byte.
+    """
     values = b""
     for index, row in enumerate(json.loads(FIXTURE.read_text())["rows"]):
-        costs = (index + 1, 0, 2060 + index) if row["support"] else (NONE,) * 3
+        costs = (255 + index, 0, 2060 + index) if row["support"] else (NONE,) * 3
         values += pack(*costs)
     return values
 
@@ -184,12 +187,8 @@ class ExportTest(BundleTestCase):
                 rows = decode_shard(payload)
                 self.assertEqual([row[:4] for row in rows], policy.menu_rows(key))
                 costs = [cost for row in rows for cost in row[4]]
-                self.assertEqual(
-                    costs,
-                    list(memoryview(fixture_values()).cast("H"))[
-                        policy.menu_slots(key)
-                    ],
-                )
+                every_cost = struct.unpack("<12H", fixture_values())
+                self.assertEqual(costs, list(every_cost[policy.menu_slots(key)]))
                 self.assertEqual(shard["rows"], len(rows))
                 self.assertEqual(
                     shard["file"],
@@ -325,9 +324,9 @@ class ExportTest(BundleTestCase):
                 export(self.manifest, self.digest, self.values, self.root / "out")
 
     def test_rejects_values_of_another_length(self):
-        # The second is what a run from before the costs took two bytes wrote.
+        # The last is what a run from before the costs took two bytes wrote.
         right = fixture_values()
-        for wrong in (right[:-2], right[::2]):
+        for wrong in (right[:-1], right + b"\0", right[:-2], right[::2]):
             digest = hashlib.sha256(wrong).hexdigest()
             write_values(self.values, self.manifest, values=digest)
             (self.values / "values.bin").write_bytes(wrong)

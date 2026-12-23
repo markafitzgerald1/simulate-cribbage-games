@@ -243,7 +243,8 @@ mod tests {
             (4_999, 1_000_000, 0),
             (3, 200, 2),
             (1, 1, 100),
-            // Costs that one byte could not hold.
+            // Costs that one byte could not hold: 255 used to mean no value.
+            (509, 200, 255),
             (2_555_000, 1_000_000, 256),
             (20_596_143, 1_000_000, 2_060),
             // The last cost before the one that means no value.
