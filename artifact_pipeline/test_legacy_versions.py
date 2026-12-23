@@ -56,54 +56,57 @@ def load_older(digest, folder):
     return module
 
 
-def bound_names(statement):
-    """Return the module names a top-level statement defines or changes."""
-    if isinstance(statement, (ast.FunctionDef, ast.ClassDef)):
-        return {statement.name}
-    names = set()
-    for node in ast.walk(statement):
-        if isinstance(node, ast.alias):
-            names.add(node.asname or node.name.split(".")[0])
-        elif isinstance(getattr(node, "ctx", None), (ast.Store, ast.Del)):
-            while isinstance(node, (ast.Attribute, ast.Subscript, ast.Starred)):
-                node = node.value
-            if isinstance(node, ast.Name):
-                names.add(node.id)
-    return names
+MAIN_TEST = ast.dump(ast.parse('__name__ == "__main__"', mode="eval").body)
+
+
+def names_in(nodes):
+    """Return every plain name the nodes mention."""
+    return {
+        node.id
+        for root in nodes
+        for node in ast.walk(root)
+        if isinstance(node, ast.Name)
+    }
+
+
+def import_time(statement):
+    """Return the parts of a top-level statement that an import runs."""
+    if isinstance(statement, ast.FunctionDef):
+        defaults = [*statement.args.defaults, *statement.args.kw_defaults]
+        return [node for node in (*statement.decorator_list, *defaults) if node]
+    if isinstance(statement, ast.If) and ast.dump(statement.test) == MAIN_TEST:
+        return statement.orelse
+    return [statement]
 
 
 def heuristic_code(source):
-    """Return every top-level statement the pegging heuristic can depend on.
+    """Return, in order, all the code that could decide the heuristic's plays.
 
-    It follows names from DEFAULT_SELECT_PLAY through whole statements, so it
-    can take in too much but not too little: a local variable that shares a
-    module name brings that name's statements along. Comments and positions do
-    not count. The `__main__` block never runs on import.
+    That is everything an import runs, and every function reachable by name
+    from there, which includes DEFAULT_SELECT_PLAY. Only the bodies and plain
+    parameters of the other functions are left out, and the `__main__` block,
+    which an import never runs. Positions and comments do not count.
     """
-    statements = [
-        statement
-        for statement in ast.parse(source).body
-        if not (
-            isinstance(statement, ast.If)
-            and "__name__" in {getattr(n, "id", None) for n in ast.walk(statement.test)}
-        )
-    ]
-    bound = [bound_names(statement) for statement in statements]
-    reached, wanted, seen = set(), ["DEFAULT_SELECT_PLAY"], set()
+    statements = ast.parse(source).body
+    wanted = names_in(node for each in statements for node in import_time(each))
+    reached = set()
     while wanted:
         name = wanted.pop()
-        if name in seen:
-            continue
-        seen.add(name)
-        for index, names in enumerate(bound):
-            if name in names and index not in reached:
-                reached.add(index)
-                wanted += [
-                    node.id
-                    for node in ast.walk(statements[index])
-                    if isinstance(node, ast.Name)
-                ]
-    return [ast.dump(statements[index]) for index in sorted(reached)]
+        bodies = [
+            each
+            for each in statements
+            if isinstance(each, ast.FunctionDef) and each.name == name
+        ]
+        if bodies and name not in reached:
+            reached.add(name)
+            wanted |= names_in(bodies)
+    return [
+        ast.dump(node)
+        for each in statements
+        for node in (
+            [each] if getattr(each, "name", None) in reached else import_time(each)
+        )
+    ]
 
 
 def pegging_states():
@@ -144,14 +147,13 @@ class OlderLegacySourcesTest(unittest.TestCase):
             with self.subTest(commit=commit):
                 self.assertEqual(heuristic_code(older_source(digest)), code)
 
-    def test_the_code_comparison_reaches_what_the_heuristic_uses(self):
-        # A change in any rule, helper, constant or card type must count, and
-        # so must rebinding or changing one later in the file. The long-run tie
-        # is a change the choice test's sample misses.
+    def test_the_code_comparison_sees_any_change_that_could_matter(self):
         current = LEGACY_SOURCE.read_text(encoding="utf-8")
         code = heuristic_code(current)
+        longer = "play_run_length > best_play_run_length"
         for old, new in (
-            ("play_run_length > best_play_run_length", "play_run_length >= 6"),
+            # A tie between two six-card runs, which the sampled states miss.
+            (longer, f"({longer} or play_run_length == best_play_run_length == 6)"),
             ("reversed(range(3, len(", "reversed(range(4, len("),
             ("THIRTY_ONE_COUNT: PlayCount = PlayCount(31)", "THIRTY_ONE_COUNT = 30"),
             ("MAX_CARD_COUNTING_VALUE = 10", "MAX_CARD_COUNTING_VALUE = 9"),
@@ -162,14 +164,27 @@ class OlderLegacySourcesTest(unittest.TestCase):
                 self.assertNotEqual(heuristic_code(current.replace(old, new)), code)
         for line in (
             "play_pair = None",
+            "def play_pair(*_): return None",
             "Card.count = 1",
             "from random import choice as play_run",
+            "from random import *",
             "del FIFTEEN_COUNT",
+            "globals()['play_run'] = None",
+            "setattr(Card, 'count', 1)",
+            "if __name__ != '__main__': play_run = None",
+            "if __name__ == '__main__': pass\nelse: play_run = None",
+            "@(play_run := print)\ndef unrelated(): pass",
+            "def unrelated(x=(play_run := None)): pass",
         ):
             with self.subTest(line=line):
                 self.assertNotEqual(heuristic_code(f"{current}\n{line}\n"), code)
-        self.assertEqual(heuristic_code(f"{current}\nunrelated = 1  # note\n"), code)
-        self.assertLess(len(code), 60)
+        for line in (
+            "# note",
+            "def unrelated(x): return play_pair(x, x)",
+            "if __name__ == '__main__': play_run = None",
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(heuristic_code(f"{current}\n{line}\n"), code)
 
     def test_older_files_choose_the_same_cards_as_the_current_one(self):
         states = list(pegging_states())

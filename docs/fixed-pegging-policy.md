@@ -69,16 +69,18 @@ relationship still require review.
 fingerprint and `source_sha256` of the immutable legacy Python file. The loader
 accepts the current file's hash, or one that `OLDER_LEGACY_SOURCES` names, and
 nothing else. A named older file's own bytes are kept under
-`artifact_pipeline/fixtures/legacy/`. `test_legacy_versions.py` requires all the
-code its pegging heuristic can reach to be the current file's, and runs both
-over a large sample of states as a check on that comparison. An edit since then
-may change other parts of the simulator only. If that test fails, the bundle
-must be rebuilt and approved again, not the test changed. Measurement
-checkpoints bind the legacy file that is running, whichever one the bundle
-names. The behavioral fingerprint hashes probability/offset/menu/support/prior digests,
-the support mask, fallback identity/source and encoding version; paths and
-observer counters do not change it. The generic policy fingerprint function
-recognizes this validated 64-hex behavioral identity.
+`artifact_pipeline/fixtures/legacy/`. `test_legacy_versions.py` requires
+everything that importing it runs, and every function its pegging heuristic can
+reach, to be the current file's, and runs both over a large sample of states as
+a check on that comparison. An edit since then may change only the bodies and
+plain parameters of other functions, and the `__main__` block. If that test
+fails, the bundle must be rebuilt and approved again, not the test changed.
+Measurement checkpoints bind the legacy file on disk when the run starts,
+whichever one the bundle names. The behavioral fingerprint hashes
+probability/offset/menu/support/prior digests, the support mask, fallback
+identity/source and encoding version; paths and observer counters do not change
+it. The generic policy fingerprint function recognizes this validated 64-hex
+behavioral identity.
 
 `discard_population` additionally has `keep_fingerprint`, `converged: false`
 and a nonempty `description` of its limits. Its JSON contains `keeps` rows
