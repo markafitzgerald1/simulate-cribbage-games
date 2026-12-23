@@ -27,7 +27,11 @@ from artifact_pipeline.generate_play_table import (
 )
 from artifact_pipeline.pegging import POINT_TYPES, ROLES, canonical_hand_key
 from artifact_pipeline.play_lines import OpeningLines
-from artifact_pipeline.six_layer_policy import SixLayerPolicy, _unique_object
+from artifact_pipeline.six_layer_policy import (
+    LEGACY_SOURCE,
+    SixLayerPolicy,
+    _unique_object,
+)
 
 CATEGORIES = (
     "forced",
@@ -68,6 +72,9 @@ def sampler_digest() -> str:
         for path in sorted(root.glob("*.py"))
         if not path.name.startswith("test_")
     }
+    # The fallback heuristic runs from here. A bundle's own hash may name an
+    # older version, so it cannot show that this file changed.
+    binding[LEGACY_SOURCE.name] = hashlib.sha256(LEGACY_SOURCE.read_bytes()).hexdigest()
     binding["python"] = sys.version
     return hashlib.sha256(_encode(binding)).hexdigest()
 

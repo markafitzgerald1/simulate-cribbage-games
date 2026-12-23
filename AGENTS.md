@@ -490,9 +490,13 @@ every edit to that file, however unrelated, would stop the bundle from loading.
 Name the replaced version in `OLDER_LEGACY_SOURCES` in
 `artifact_pipeline/six_layer_policy.py` if an approved bundle still pins it,
 and store its bytes under `artifact_pipeline/fixtures/legacy/` as
-`<sha256>.py.gz`. `test_legacy_versions.py` then checks that both files make
-the same pegging choices. If they do not, the bundle needs rebuilding and a new
-approval; never drop the check.
+`<sha256>.py.gz`. `test_legacy_versions.py` then requires the code that the
+pegging heuristic can reach to be the same in both files. Running both on
+sampled states is not enough by itself: a changed tie between long runs got
+past 200,000 of them. If the code differs, the bundle needs rebuilding and a new
+approval; never drop the check. A bundle's hash can name an older file, so
+anything that must notice a change in the running heuristic, such as a
+checkpoint, has to hash the file itself.
 
 When artifact-pipeline comparisons call into `simulate_cribbage_games.py`, first
 add focused coverage for every legacy function, class, constant, and execution

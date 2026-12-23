@@ -36,11 +36,12 @@ CATEGORIES = (
     "forced",
     "missing_menu_fallback",
 )
-# Older bytes of simulate_cribbage_games.py whose pegging heuristic still makes
-# the current file's choices, with the commit each is from. A bundle pins the
-# file it was made with, so without its hash here a later edit elsewhere in the
-# file would block it. test_legacy_versions.py runs every one against the
-# current file; if choices ever differ, rebuild the bundle instead.
+LEGACY_SOURCE = Path(__file__).resolve().parent.parent / "simulate_cribbage_games.py"
+# Older bytes of that file whose pegging heuristic is still the current one,
+# with the commit each is from. A bundle pins the file it was made with, so
+# without its hash here a later edit elsewhere in the file would block it.
+# test_legacy_versions.py requires every one to hold the same heuristic code
+# as the current file; if it ever differs, rebuild the bundle instead.
 OLDER_LEGACY_SOURCES = {
     "046dfdf8e30aface453db07da9be3eb95505d875f4e6eb4fec5a78587eddeeb1": "72eb8a5",
 }
@@ -196,9 +197,8 @@ def _go_actor(actor: int, last: int, passed: set[int]) -> tuple[int, bool]:
 
 
 def _validate_fallback(fallback: Mapping[str, Any]) -> None:
-    legacy = Path(__file__).resolve().parent.parent / "simulate_cribbage_games.py"
     sources = (
-        hashlib.sha256(legacy.read_bytes()).hexdigest(),
+        hashlib.sha256(LEGACY_SOURCE.read_bytes()).hexdigest(),
         *OLDER_LEGACY_SOURCES,
     )
     if (

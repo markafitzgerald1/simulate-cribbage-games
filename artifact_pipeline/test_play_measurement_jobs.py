@@ -36,6 +36,7 @@ from artifact_pipeline.play_measurement_jobs import (
     measure_cells,
     sampler_digest,
 )
+from artifact_pipeline.six_layer_policy import LEGACY_SOURCE, OLDER_LEGACY_SOURCES
 from artifact_pipeline.test_fixed_policy_fixtures import make_bundle
 from artifact_pipeline.test_six_layer_policy import temporary_directory
 
@@ -144,6 +145,22 @@ class TestMeasurementJobs(unittest.TestCase):
         before = sampler_digest()
         with patch("artifact_pipeline.play_measurement_jobs.sys.version", "other"):
             self.assertNotEqual(sampler_digest(), before)
+
+    def test_resume_rejects_a_changed_legacy_file_under_an_older_bundle(self):
+        # The bundle names an older file, so only the checkpoint's own binding
+        # can tell that the heuristic now running is another one.
+        manifest = json.loads(self.path.read_bytes())
+        manifest["fallback"]["source_sha256"] = next(iter(OLDER_LEGACY_SOURCES))
+        self.path.write_text(json.dumps(manifest))
+        self.digest = hashlib.sha256(self.path.read_bytes()).hexdigest()
+        checkpoint = self.root / "cells"
+        self.run_table(checkpoint=checkpoint, samples=2)
+        self.run_table(checkpoint=checkpoint, samples=2)
+        edited = self.root / LEGACY_SOURCE.name
+        edited.write_bytes(LEGACY_SOURCE.read_bytes() + b"# edited\n")
+        with patch("artifact_pipeline.play_measurement_jobs.LEGACY_SOURCE", edited):
+            with self.assertRaisesRegex(ValueError, "Checkpoint run"):
+                self.run_table(checkpoint=checkpoint, samples=2)
 
     def test_resume_rejects_changed_inputs_seed_count_timestamp_code_and_schedule(self):
         checkpoint = self.root / "cells"

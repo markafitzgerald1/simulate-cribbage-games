@@ -1,5 +1,6 @@
-"""Older legacy files the policy loader accepts choose the current file's cards."""
+"""Older legacy files the policy loader accepts hold the current heuristic."""
 
+import ast
 from contextlib import chdir
 import gzip
 import hashlib
@@ -15,12 +16,17 @@ from unittest.mock import patch
 
 from artifact_pipeline import adapter
 from artifact_pipeline.pegging import rank_count
-from artifact_pipeline.six_layer_policy import OLDER_LEGACY_SOURCES, SixLayerPolicy
+from artifact_pipeline.six_layer_policy import (
+    LEGACY_SOURCE,
+    OLDER_LEGACY_SOURCES,
+    SixLayerPolicy,
+)
 from artifact_pipeline.test_fixed_policy_fixtures import make_bundle
 
 FIXTURES = Path(__file__).parent / "fixtures" / "legacy"
 RANKS = range(13)
 RANDOM_STATES = 60_000
+CACHE = "expected_random_opponent_discard_crib_points_cache"
 
 
 def older_source(digest):
@@ -40,10 +46,64 @@ def load_older(digest, folder):
     module = importlib.util.module_from_spec(spec)
     # Its dataclasses look their module up, and it opens a cache in the working
     # directory on import.
-    with patch.dict(sys.modules, {name: module}), chdir(folder):
-        spec.loader.exec_module(module)
-    module.expected_random_opponent_discard_crib_points_cache.close()
+    try:
+        with patch.dict(sys.modules, {name: module}), chdir(folder):
+            spec.loader.exec_module(module)
+    finally:
+        cache = getattr(module, CACHE, None)
+        if cache is not None:
+            cache.close()
     return module
+
+
+def bound_names(statement):
+    """Return the module names a top-level statement defines or changes."""
+    if isinstance(statement, (ast.FunctionDef, ast.ClassDef)):
+        return {statement.name}
+    names = set()
+    for node in ast.walk(statement):
+        if isinstance(node, ast.alias):
+            names.add(node.asname or node.name.split(".")[0])
+        elif isinstance(getattr(node, "ctx", None), (ast.Store, ast.Del)):
+            while isinstance(node, (ast.Attribute, ast.Subscript, ast.Starred)):
+                node = node.value
+            if isinstance(node, ast.Name):
+                names.add(node.id)
+    return names
+
+
+def heuristic_code(source):
+    """Return every top-level statement the pegging heuristic can depend on.
+
+    It follows names from DEFAULT_SELECT_PLAY through whole statements, so it
+    can take in too much but not too little: a local variable that shares a
+    module name brings that name's statements along. Comments and positions do
+    not count. The `__main__` block never runs on import.
+    """
+    statements = [
+        statement
+        for statement in ast.parse(source).body
+        if not (
+            isinstance(statement, ast.If)
+            and "__name__" in {getattr(n, "id", None) for n in ast.walk(statement.test)}
+        )
+    ]
+    bound = [bound_names(statement) for statement in statements]
+    reached, wanted, seen = set(), ["DEFAULT_SELECT_PLAY"], set()
+    while wanted:
+        name = wanted.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        for index, names in enumerate(bound):
+            if name in names and index not in reached:
+                reached.add(index)
+                wanted += [
+                    node.id
+                    for node in ast.walk(statements[index])
+                    if isinstance(node, ast.Name)
+                ]
+    return [ast.dump(statements[index]) for index in sorted(reached)]
 
 
 def pegging_states():
@@ -51,7 +111,8 @@ def pegging_states():
 
     First every sequence of up to three cards with every legal choice of one or
     two ranks, which is every pairwise preference there. Then random deals of
-    both hands, for longer sequences and wider choices.
+    both hands, for longer sequences and wider choices. These are a sample, so
+    the comparison of the code itself is what covers every state.
     """
     for length in range(4):
         for sequence in product(RANKS, repeat=length):
@@ -74,7 +135,41 @@ def pegging_states():
 
 
 class OlderLegacySourcesTest(unittest.TestCase):
-    """Accept a named older file only while its heuristic plays the same cards."""
+    """Accept a named older file only while its heuristic is the current one."""
+
+    def test_older_files_hold_the_current_heuristic_code(self):
+        current = LEGACY_SOURCE.read_text(encoding="utf-8")
+        code = heuristic_code(current)
+        for digest, commit in OLDER_LEGACY_SOURCES.items():
+            with self.subTest(commit=commit):
+                self.assertEqual(heuristic_code(older_source(digest)), code)
+
+    def test_the_code_comparison_reaches_what_the_heuristic_uses(self):
+        # A change in any rule, helper, constant or card type must count, and
+        # so must rebinding or changing one later in the file. The long-run tie
+        # is a change the choice test's sample misses.
+        current = LEGACY_SOURCE.read_text(encoding="utf-8")
+        code = heuristic_code(current)
+        for old, new in (
+            ("play_run_length > best_play_run_length", "play_run_length >= 6"),
+            ("reversed(range(3, len(", "reversed(range(4, len("),
+            ("THIRTY_ONE_COUNT: PlayCount = PlayCount(31)", "THIRTY_ONE_COUNT = 30"),
+            ("MAX_CARD_COUNTING_VALUE = 10", "MAX_CARD_COUNTING_VALUE = 9"),
+            ("class Card:", "class Card(object):"),
+        ):
+            with self.subTest(old=old):
+                self.assertEqual(current.count(old), 1)
+                self.assertNotEqual(heuristic_code(current.replace(old, new)), code)
+        for line in (
+            "play_pair = None",
+            "Card.count = 1",
+            "from random import choice as play_run",
+            "del FIFTEEN_COUNT",
+        ):
+            with self.subTest(line=line):
+                self.assertNotEqual(heuristic_code(f"{current}\n{line}\n"), code)
+        self.assertEqual(heuristic_code(f"{current}\nunrelated = 1  # note\n"), code)
+        self.assertLess(len(code), 60)
 
     def test_older_files_choose_the_same_cards_as_the_current_one(self):
         states = list(pegging_states())
