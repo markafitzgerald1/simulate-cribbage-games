@@ -70,10 +70,15 @@ def names_in(nodes):
 
 
 def import_time(statement):
-    """Return the parts of a top-level statement that an import runs."""
+    """Return the parts of a top-level statement that an import runs.
+
+    A function's are two groups, its decorators and then its defaults, so one
+    expression cannot stand in for the other.
+    """
     if isinstance(statement, ast.FunctionDef):
-        defaults = [*statement.args.defaults, *statement.args.kw_defaults]
-        return [node for node in (*statement.decorator_list, *defaults) if node]
+        defaults = [*statement.args.defaults, *filter(None, statement.args.kw_defaults)]
+        groups = (statement.decorator_list, defaults)
+        return [ast.Tuple(group) for group in groups] if any(groups) else []
     if isinstance(statement, ast.If) and ast.dump(statement.test) == MAIN_TEST:
         return statement.orelse
     return [statement]
@@ -180,9 +185,21 @@ class OlderLegacySourcesTest(unittest.TestCase):
         ):
             with self.subTest(line=line):
                 self.assertNotEqual(heuristic_code(f"{current}\n{line}\n"), code)
-        moved = current.replace("@cache\ndef cached_", "def cached_", 1)
-        self.assertNotEqual(moved, current)
-        self.assertNotEqual(heuristic_code(moved), code)
+        # The same expressions, on another function or in another role.
+        helper = "\n\ndef first(x): return x\n\n\ndef second(x): return x\n"
+        placed = [
+            heuristic_code(current + helper.replace(old, new))
+            for old, new in (
+                ("def first(x)", "@cache\ndef first(x)"),
+                ("def second(x)", "@cache\ndef second(x)"),
+                ("def first(x)", "def first(x=cache)"),
+                ("def first(x)", "def first(*, x=cache)"),
+            )
+        ]
+        for one, other in combinations(placed[:3], 2):
+            self.assertNotEqual(one, other)
+        for one in placed:
+            self.assertNotEqual(one, code)
         for line in (
             "# note",
             "def unrelated(x): return play_pair(x, x)",
