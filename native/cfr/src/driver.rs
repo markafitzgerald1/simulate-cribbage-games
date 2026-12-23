@@ -53,6 +53,20 @@ pub fn folder_sha256(dir: &Path, count: usize) -> io::Result<String> {
     Ok(sha256(lines.concat().as_bytes()))
 }
 
+fn input_digests(dir: &Path) -> io::Result<[String; 2]> {
+    let menus = folder_sha256(&dir.join("menus"), FILES)?;
+    Ok([menus, folder_sha256(&dir.join("trees"), 1820)?])
+}
+
+fn require_inputs(dir: &Path, expected: &[String; 2]) -> io::Result<()> {
+    if input_digests(dir)? == *expected {
+        return Ok(());
+    }
+    Err(io::Error::other(
+        "the menus or trees changed while they were in use",
+    ))
+}
+
 /// Run `work` on `dir`'s menus and trees and return their folder digests with
 /// its result, or an error if either folder's bytes changed meanwhile. The
 /// trees are read many times, so one digest alone could describe other bytes
@@ -61,17 +75,9 @@ pub fn with_unchanged_inputs<T>(
     dir: &Path,
     work: impl FnOnce() -> io::Result<T>,
 ) -> io::Result<([String; 2], T)> {
-    let digests = || -> io::Result<[String; 2]> {
-        let menus = folder_sha256(&dir.join("menus"), FILES)?;
-        Ok([menus, folder_sha256(&dir.join("trees"), 1820)?])
-    };
-    let before = digests()?;
+    let before = input_digests(dir)?;
     let result = work()?;
-    if digests()? != before {
-        return Err(io::Error::other(
-            "the menus or trees changed while they were in use",
-        ));
-    }
+    require_inputs(dir, &before)?;
     Ok((before, result))
 }
 

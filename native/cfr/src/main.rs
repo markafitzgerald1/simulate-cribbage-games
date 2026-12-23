@@ -289,16 +289,16 @@ fn values(options: &Options) -> std::io::Result<()> {
     check_certifiable(&chance)?;
     let policy_bytes = std::fs::read(policy_path)?;
     let policy = read_policy(&policy_bytes)?;
-    let ([menus_digest, trees_digest], (offsets, exact, values)) =
-        driver::with_unchanged_inputs(&options.output, || {
-            let menus = Menus::load(&options.output)?;
-            check_policy(&menus, &policy)?;
-            let game = Game::new(&menus, &chance);
-            let trees = TreeFiles(&options.output);
-            let exact = certificate(&game, &trees, &policy);
-            let values = play_values(&game, &trees, &policy);
-            Ok((offsets_bytes(&menus), exact, values))
-        })?;
+    let computed = driver::with_unchanged_inputs(&options.output, || {
+        let menus = Menus::load(&options.output)?;
+        check_policy(&menus, &policy)?;
+        let game = Game::new(&menus, &chance);
+        let trees = TreeFiles(&options.output);
+        let exact = certificate(&game, &trees, &policy);
+        let values = play_values(&game, &trees, &policy);
+        Ok((offsets_bytes(&menus), exact, values))
+    });
+    let ([menus_digest, trees_digest], (offsets, exact, values)) = computed?;
     assert_eq!(
         values.totals,
         [exact.upper, -exact.lower],

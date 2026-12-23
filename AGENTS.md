@@ -370,7 +370,9 @@ was over ten times slower. Splitting work over child processes avoids the
 contention too, which is why the menus test runs four. Keep nextest configured
 by its command only, because a `.config/nextest.toml` default filter narrows a
 run whose command looks complete. Line coverage counts a line that holds only a
-`?` error branch as missed, so keep each `?` on a line that also runs when the call succeeds. The generator's outputs are pinned by
+`?` error branch as missed, so keep each `?` on a line that also runs when the call succeeds. A function generic over a
+closure is compiled once per caller, and it passes only if one of those copies
+runs every line, so keep its branches in plain functions that it calls. The generator's outputs are pinned by
 digest, so a change that reorders a floating-point sum, or lets a sum cross
 threads, is a behavior change even when every test passes: it can alter the
 policy's low bits, so it needs the full-size check, and a re-pin and fresh
