@@ -68,6 +68,7 @@ class ExportPolicyShardsWorkflowTest(unittest.TestCase):
                 "actions/setup-python@v7",
                 "Install pinned dependencies",
                 "Bootstrap the tally shelf",
+                "Free disk",
                 "Read the pinned inputs",
                 "Download the pinned fixed inputs",
                 "Install the pinned Rust toolchain",
@@ -87,6 +88,12 @@ class ExportPolicyShardsWorkflowTest(unittest.TestCase):
         for key in ("continue-on-error", "defaults"):
             self.assertNotIn(key, self.job)
         self.assertEqual(self.workflow["defaults"], {"run": {"shell": "bash"}})
+
+    def test_disk_is_freed_as_the_solve_job_does(self) -> None:
+        # The trees need about 9 GB, and a fresh runner may have only 14.
+        solve = load(ROOT / ".github/actions/cfr-solve-job/action.yml")
+        steps = {step.get("name"): step for step in solve["runs"]["steps"]}
+        self.assertEqual(self.step("Free disk")["run"], steps["Free disk"]["run"])
 
     def test_the_job_requires_the_approved_first_attempt_on_main(self) -> None:
         # Catches a guard that drops one condition, or the exact main check.

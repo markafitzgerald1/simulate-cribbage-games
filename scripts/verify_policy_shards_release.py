@@ -1,5 +1,6 @@
 """Verify the index and shard bytes inside an approved export ZIP."""
 
+import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -7,9 +8,12 @@ import re
 import sys
 from zipfile import ZipFile
 
-# Version 1 has no play values. The committed pins name a version-1 export
-# until a version-2 one is approved.
-SCHEMAS = ("pegging-policy-shards.v1", "pegging-policy-shards.v2")
+# The payload magic each index schema promises. Version 1 has no play values.
+# The committed pins name a version-1 export until a version-2 one is approved.
+SCHEMAS = {
+    "pegging-policy-shards.v1": b"CPS1",
+    "pegging-policy-shards.v2": b"CPS2",
+}
 
 
 def verify(archive_path: Path, index_digest: str) -> int:
@@ -35,11 +39,13 @@ def verify(archive_path: Path, index_digest: str) -> int:
         if sorted(archive.namelist()) != sorted(expected):
             raise ValueError("ZIP members do not match the shard index")
         for shard in index["shards"]:
-            if (
-                hashlib.sha256(archive.read(shard["file"])).hexdigest()
-                != shard["sha256"]
-            ):
+            data = archive.read(shard["file"])
+            if hashlib.sha256(data).hexdigest() != shard["sha256"]:
                 raise ValueError(f"Shard SHA-256 mismatch: {shard['file']}")
+            if gzip.decompress(data)[:4] != SCHEMAS[index["schema"]]:
+                raise ValueError(
+                    f"Shard is not of the index's version: {shard['file']}"
+                )
         return len(index["shards"])
 
 

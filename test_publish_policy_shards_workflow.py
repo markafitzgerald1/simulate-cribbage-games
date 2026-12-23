@@ -1,6 +1,7 @@
 """Exercise the policy shard release gates without publishing anything."""
 
 # cspell:words argjson esac pipefail shasum target_commitish
+import gzip
 import hashlib
 import json
 import os
@@ -251,14 +252,17 @@ class PolicyShardsReleaseStepsTest(unittest.TestCase):
 
 class VerifyPolicyShardsReleaseTest(unittest.TestCase):
     def test_rejects_changed_or_unlisted_bytes(self) -> None:
-        data = b"shard"
+        data, newer = (gzip.compress(magic + b"rows") for magic in (b"CPS1", b"CPS2"))
         entry = {"file": SHARD, "sha256": hashlib.sha256(data).hexdigest()}
-        schema = "pegging-policy-shards.v1"
+        second = {"file": SHARD, "sha256": hashlib.sha256(newer).hexdigest()}
+        schema, v2 = "pegging-policy-shards.v1", "pegging-policy-shards.v2"
         cases: tuple[
             tuple[list[dict[str, str]], dict[str, bytes], str, str | None], ...
         ] = (
             ([entry], {SHARD: data}, schema, None),
-            ([entry], {SHARD: data}, "pegging-policy-shards.v2", None),
+            ([second], {SHARD: newer}, v2, None),
+            ([entry], {SHARD: data}, v2, "index's version"),
+            ([second], {SHARD: newer}, schema, "index's version"),
             ([entry], {SHARD: data}, "pegging-policy-shards.v3", "nonempty"),
             ([entry], {SHARD: data}, "wrong", "nonempty"),
             ([entry], {SHARD: data}, schema, "shards.json SHA-256"),
