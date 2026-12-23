@@ -43,15 +43,10 @@ means file with an old sidecar.
 
 ## Publication
 
-Each generation workflow exports its sidecar in the same job that writes the
-table, immediately after generation, and its `release-artifact` job attaches
-the full table, the client means, and the sidecar to the rolling release in a
-single call, so the files come from one run. The call replaces them one by one,
-so a failure part way can leave a mixture until the next publication; readers
-check the sidecar's means digest. A downstream job that
-re-derived the sidecar from already-published assets would have the opposite
-property — it would ship a sidecar built from the previous tables at exactly
-the moment the tables changed, which is when the mismatch matters.
+Each generation workflow exports its sidecar in the same job as the table.
+Play generation publishes the matched files as one snapshot, then advances
+`expected-play-points-current`. Readers resolve the pointer once and verify
+the digests from that snapshot. The backfill still writes to the legacy tag.
 
 The export step carries no event condition, so it also runs on `pull_request`
 against that run's own bounded artifacts. The bounded crib run
