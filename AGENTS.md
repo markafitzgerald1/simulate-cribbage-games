@@ -916,6 +916,8 @@ in either order (Mark's choice, 2026-11-27). Distinct matches draw independent
 deal pairs, so variances add when summing their estimates. Mirrored win rates
 sum to one with zero variance because they use the same observations. Adding
 or removing a rung leaves estimates for the other matches unchanged.
+Do not start the match tests with `&` from a script: a non-interactive shell
+makes such jobs ignore SIGINT, so the interrupt tests fail for no real reason.
 Fork workers to inherit CFR policies' memory maps and give each worker a
 contiguous range of pairs. Read a worker's private temporary result file
 after it exits successfully. A worker killed partway through a write can
@@ -1106,8 +1108,20 @@ CI combines their default-suite data with artifact data instead.
 
 Browser policy shards ([their format](docs/policy-shards.md)) read rows only
 through `SixLayerPolicy.menu_rows`, the one place that maps a menu record to
-its global row, offset and support byte; do not re-derive that mapping in
-another module. The export keeps every row, including those the seat's own
+its global row, offset and support byte, and find a menu's part of any other
+per-action array through its `menu_slots`; do not re-derive that mapping in
+another module. Their values are best responses to the policy, never the
+policy's own continuation. The solver weights its stored average by the
+player's own earlier choices, so after a card the policy never makes the rows
+are mostly even splits, and following them would charge that card for coin-flip
+play later. For the same reason never read an even split there as the solver's
+advice. A reached decision's payoffs can all be zero, so record reach
+separately from payoff. Keep `native/cfr/src/values.rs` apart from the
+certificate's code: the equality of their totals is evidence only while they
+are two computations. That total needs the four-of-a-kind hands, which have no
+rows, and Dealer's bound has the opposite sign. The exporter opens the bundle
+with `rows_only`, because the manifest pins the legacy engine's source and any
+later edit to that file otherwise blocks an export that has no fallback. The export keeps every row, including those the seat's own
 zero-count actions cannot reach: the app's review needs a row after a player
 leaves the policy, and the app must replay the solver's event rules exactly,
 since a history recorded differently finds no row. The trainer checked its

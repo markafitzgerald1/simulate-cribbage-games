@@ -243,6 +243,17 @@ class SolveJobTest(JobFixture):
             with self.assertRaisesRegex(RuntimeError, "offsets digest"):
                 run_cfr_inputs.main(self.build_arguments())
 
+    def test_build_inputs_can_build_and_check_the_trees_too(self) -> None:
+        # Catches a flag that builds the trees without matching their pin.
+        arguments = [*self.build_arguments(), "--trees"]
+        with mock.patch.dict("os.environ", self.environment), mock.patch("sys.stdout"):
+            self.assertEqual(run_cfr_inputs.main(arguments), 0)
+        self.assertTrue((self.output / "trees").exists())
+        self.environment["DIGEST_OVERRIDE"] = json.dumps({"trees": "0" * 64})
+        with mock.patch.dict("os.environ", self.environment), mock.patch("sys.stdout"):
+            with self.assertRaisesRegex(RuntimeError, "trees digest"):
+                run_cfr_inputs.main(arguments)
+
     def test_build_inputs_needs_less_disk_than_a_solve(self) -> None:
         usage = mock.Mock(free=run_cfr_inputs.INPUTS_FREE_BYTES - 1)
         with mock.patch.object(run_cfr_inputs.shutil, "disk_usage", return_value=usage):

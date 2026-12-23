@@ -8,15 +8,33 @@ manifest whose SHA-256 is not the approved one, or that the loader parsed
 differently from the bytes hashed, and reads the bundle through
 `SixLayerPolicy`, which checks the digests of the policy, offsets, support,
 prior and menus. It does not read the discard population, which the shards do
-not carry. The shards carry the stored policy only: no values, no fallback
-and no opponent cards.
+not carry. Nor does it check the legacy engine's digest in the manifest: the
+shards have no fallback, so an edit to that file does not block an export. The
+shards carry the stored policy and [what every card
+costs](#values) against it: no fallback and no opponent cards.
+
+The costs come from the same bundle. Neither the bundle nor its source run
+keeps the game trees they need, so rebuild them first:
 
 ```sh
+(cd native/cfr && cargo build --locked --release)
+python -m scripts.run_cfr_inputs build-inputs --trees \
+  --binary native/cfr/target/release/cfr-inputs --output cfr-work
+native/cfr/target/release/cfr-inputs values --output cfr-work \
+  --policy inputs/policy.bin --prior inputs/prior.bin
 python -m artifact_pipeline.export_policy_shards \
   --policy-manifest inputs/policy.json \
   --policy-manifest-sha256 <approved-manifest-sha256> \
+  --values cfr-work \
   --output shards
 ```
+
+The first command after the build checks the menus, offsets and trees against
+`native/cfr/digests.json`. The second writes `values.bin` and `values.json`,
+which names the SHA-256 of every input it read, after checking each seat's
+total against the policy's exact certificate. The export refuses values
+computed from any other bytes than the approved bundle's and the pinned
+trees', and values that are not on exactly the supported rows.
 
 The manual workflow `export-policy-shards.yml` runs exactly that on the bundle
 named by `examples/fixed-play-inputs.json`, the pins the measured table used,
@@ -64,8 +82,10 @@ the app's play tables do (`dealer/6_9_T_K.bin.gz`). A keep whose every
 decision is forced, the four of a kind, has no menu and no file.
 
 `shards.json` is UTF-8 JSON with sorted keys and no spaces, ending in one
-newline. It holds `schema` (`pegging-policy-shards.v1`), a `description` of
-the policy's limits, `probability_denominator` (1000), the source
+newline. It holds `schema` (`pegging-policy-shards.v2`), a `description` of
+the policy's and the values' limits, `probability_denominator` (1000),
+`values_per_point` (100), `value_cap` (254), `no_value` (255), the
+`values_sha256` of all the values in policy order, the source
 `policy_manifest_sha256` and `behavioral_fingerprint`, and `shards`: one
 object per file in canonical seat (Pone then Dealer) and hand order, with
 `role`, `own_hand` (zero-based ranks), `file`, `rows`, `bytes`, `sha256` of
@@ -74,27 +94,56 @@ header's time is zero, so one zlib build gives identical files; another build
 may compress differently, which `payload_sha256` lets a reader tell apart from
 a content change.
 
+## Values
+
+A value says what a card costs, in points of pegging over the whole hand,
+against the best card at the same decision, when the opponent plays the
+published policy and the player plays as well as possible afterwards. It is
+stored in hundredths of a point, rounded half up from exact integers: the
+best card is 0, 254 means the rounded cost is 2.54 points or more, and 255
+means no value.
+
+Every row with the support flag has a value for every legal card, and no other
+row has any. That includes rows after a card the policy never makes, where the
+stored counts are mostly an even split: the solver weights its average by the
+player's own earlier choices, so those rows never got a trained one. After such
+a card a reader should show the values, not the counts. A cost does not assume
+the player follows the policy afterwards, because that would charge the card
+for coin-flip play later in the hand.
+
+Limits:
+
+- The costs are against this policy, not a perfect opponent. The policy can
+  reply poorly after a card it never expects, so a mistake can look cheaper
+  than it would against a sound player.
+- They are averages over the opponent's hands under the training prior, and
+  ignore the player's own discards and the starter.
+- They count pegging only, not position on the board.
+
 ## Payload
 
-`CPS1` reads "Cribbage Policy Shard, version 1". A layout change ships
-with a new magic.
+`CPS2` reads "Cribbage Policy Shard, version 2". A layout change ships
+with a new magic. Version 1 (`CPS1`) had every column here but the last,
+with the same bytes; its readers must reject this version, by the magic or
+the index's `schema`.
 
 A decompressed shard is little-endian, column by column so that gzip sees
 runs of similar bytes. With `n` rows:
 
 | Bytes | Content |
 | --- | --- |
-| 4 | `CPS1` |
+| 4 | `CPS2` |
 | 4 | `n`, unsigned 32-bit |
 | 8n | each packed history minus the previous row's (the first minus 0) |
 | 4n | each row's legal ranks, ascending, zero padded |
 | n | each row's width, the number of legal ranks (2 to 4) |
 | n | 1 when the row's support byte shares a bit with the manifest's mask |
 | 2 per action | each row's counts, unsigned 16-bit, summing to 1000 |
+| 1 per action | each row's values, unsigned 8-bit |
 
 Rows are the menu's rows in ascending packed history, so every delta after
 the first is positive; histories use the menu's nibble packing (rank + 1, go
-14, reset 15, oldest lowest). The counts section has no padding and the
+14, reset 15, oldest lowest). The counts and values have no padding and the
 payload has no trailing bytes. A reader looks up a decision by its history,
 must check that the stored legal ranks equal the real ones, and draws a rank
 with probability count / 1000. A history with a choice but no row is not in
@@ -107,11 +156,21 @@ and training prior, ignoring the seat's own earlier actions, as
 the row was trained or untrained. Under the solver's event rules, every
 history at which the seat has two or more legal ranks among its first three
 cards has a row, because a menu enumerates every feasible opponent hand. A
-decision with one legal rank, or the fourth card, has no row and needs none. Measured on the bundle pinned by
-`examples/fixed-play-inputs.json` (bundle run 45528665715), exported locally
-in about four minutes: 3,614 shards holding 45,366,803 rows, 32,980,231 bytes
-compressed in all; median 5,550 bytes, 95th percentile 27,588 and largest
-64,022 (`dealer/9_J_Q_K.bin.gz`, 102,326 rows). A hand needs two shards. A
-trial that pruned the rows a seat's own zero-count actions cannot reach saved
-about 40%, but it drops the rows a review needs once a player leaves the
-policy, so the export keeps every row.
+decision with one legal rank, or the fourth card, has no row and needs none.
+
+Measured on the bundle pinned by `examples/fixed-play-inputs.json` (bundle run
+45528665715), exported locally: 3,614 shards holding 45,366,803 rows, of which
+23,052,805 have values. A hand needs two shards.
+
+| Compressed bytes | Version 1 | Version 2 |
+| --- | --- | --- |
+| All shards | 32,980,231 | 57,199,159 (1.73 times) |
+| Median | 5,550 | 10,094 |
+| 95th percentile | 27,588 | 46,683 |
+| Largest (`dealer/9_J_Q_K.bin.gz`, 102,326 rows) | 64,022 | 94,542 |
+
+On an Apple M2, rebuilding the menus and trees took two minutes, the costs 80
+seconds and the export about four minutes on its own. A trial that pruned the
+rows a seat's own zero-count actions cannot reach saved about 40% of version 1,
+but it drops the rows a review needs once a player leaves the policy, so the
+export keeps every row.

@@ -15,9 +15,15 @@ APPROVED = {
     "github.run_attempt": "1",
     "inputs.approval": "shards",
 }
+BUNDLE = ROOT / ".github/workflows/bundle-cfr-inputs.yml"
+VALUES = r"""native/cfr/target/release/cfr-inputs values --output cfr-work \
+  --policy inputs/policy.bin --prior inputs/prior.bin
+tee -a "$GITHUB_STEP_SUMMARY" < cfr-work/values.json
+"""
 EXPORT = r"""python -m artifact_pipeline.export_policy_shards \
   --policy-manifest inputs/policy.json \
   --policy-manifest-sha256 "$MANIFEST_SHA256" \
+  --values cfr-work \
   --output shards | tee -a "$GITHUB_STEP_SUMMARY"
 """
 
@@ -64,6 +70,10 @@ class ExportPolicyShardsWorkflowTest(unittest.TestCase):
                 "Bootstrap the tally shelf",
                 "Read the pinned inputs",
                 "Download the pinned fixed inputs",
+                "Install the pinned Rust toolchain",
+                "Build the release binary",
+                "Rebuild the menus, offsets and trees against their pins",
+                "Compute what every card costs",
                 "Export the shards",
                 "Preserve the shards and their index",
             ],
@@ -120,6 +130,25 @@ class ExportPolicyShardsWorkflowTest(unittest.TestCase):
         # The measurement's step also fixes a timestamp; the rest must match.
         measured = measure["Read the pinned inputs and fix the timestamp"]["run"]
         self.assertTrue(measured.endswith(pins["run"]))
+
+    def test_values_come_from_the_bundle_and_checked_trees(self) -> None:
+        # Catches trees that are not checked, or costs computed from another
+        # policy, prior or folder than the export reads.
+        bundle = {
+            step.get("name"): step for step in load(BUNDLE)["jobs"]["bundle"]["steps"]
+        }
+        for name in ("Install the pinned Rust toolchain", "Build the release binary"):
+            self.assertEqual(self.step(name), bundle[name])
+        self.assertEqual(
+            self.step("Rebuild the menus, offsets and trees against their pins")["run"],
+            bundle["Rebuild the menus and offsets against their pins"]["run"].replace(
+                "build-inputs", "build-inputs --trees"
+            ),
+        )
+        self.assertEqual(self.step("Compute what every card costs")["run"], VALUES)
+        self.assertEqual(
+            self.step("Download the pinned fixed inputs")["with"]["path"], "inputs"
+        )
 
     def test_the_export_command_is_the_approved_one(self) -> None:
         # Catches an unpinned digest or a summary the job log would not show.

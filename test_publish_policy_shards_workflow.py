@@ -258,6 +258,8 @@ class VerifyPolicyShardsReleaseTest(unittest.TestCase):
             tuple[list[dict[str, str]], dict[str, bytes], str, str | None], ...
         ] = (
             ([entry], {SHARD: data}, schema, None),
+            ([entry], {SHARD: data}, "pegging-policy-shards.v2", None),
+            ([entry], {SHARD: data}, "pegging-policy-shards.v3", "nonempty"),
             ([entry], {SHARD: data}, "wrong", "nonempty"),
             ([entry], {SHARD: data}, schema, "shards.json SHA-256"),
             ([entry], {SHARD: b"changed"}, schema, "Shard SHA-256"),

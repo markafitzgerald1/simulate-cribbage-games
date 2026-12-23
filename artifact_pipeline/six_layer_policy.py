@@ -268,9 +268,20 @@ class PolicyIndex:
 
 
 class SixLayerPolicy:
-    """Sample saved integer CDFs; decisions without stored rows use the heuristic."""
+    """Sample saved integer CDFs; decisions without stored rows use the heuristic.
 
-    def __init__(self, manifest_path: str | Path, cache_limit: int = 64):
+    With `rows_only` it reads the stored rows and refuses to choose a card. It
+    then needs no fallback, so it accepts a bundle made before the last edit to
+    the legacy engine, whose source the manifest pins.
+    """
+
+    def __init__(
+        self,
+        manifest_path: str | Path,
+        cache_limit: int = 64,
+        *,
+        rows_only: bool = False,
+    ):
         if not _integer(cache_limit) or cache_limit < 1:
             raise ValueError("Menu cache limit must be a positive integer")
         path = Path(manifest_path)
@@ -282,7 +293,9 @@ class SixLayerPolicy:
             or manifest.get("probability_denominator") != DENOMINATOR
         ):
             raise ValueError("Unsupported probability denominator")
-        _validate_fallback(manifest["fallback"])
+        if not rows_only:
+            _validate_fallback(manifest["fallback"])
+        self._rows_only = rows_only
         self._counts: Counter[tuple[str, str]] = Counter()
         self._cache: OrderedDict[int, Buffer] = OrderedDict()
         self._resources: ExitStack | None = None
@@ -404,6 +417,8 @@ class SixLayerPolicy:
         """Choose exactly one legal action without observing hidden cards."""
         if self._resources is None:
             raise RuntimeError("Six-layer policy is closed")
+        if self._rows_only:
+            raise RuntimeError("Six-layer policy was opened for its rows only")
         heuristic = LegacyHeuristicPolicy().select_rank(view, rng)
         legal = view.legal_ranks
         if len(legal) < 2:
@@ -460,6 +475,22 @@ class SixLayerPolicy:
             for index, record in enumerate(records)
         ]
 
+    def menu_slots(self, key: int) -> slice:
+        """Return where one menu's counts lie in the global action order.
+
+        Any other per-action array for this policy uses the same order. A
+        menu's rows are stored one after the other, which loading checked, so
+        the slice holds exactly `menu_rows(key)`'s actions, in its order.
+        """
+        first, end = self._index.starts[key : key + 2]
+        return slice(self._offset(first), self._offset(end))
+
+    def _offset(self, row: int) -> int:
+        """Return a global row's first action slot, or their total at the end."""
+        if row == self._index.starts[-1]:
+            return len(self._buffers["probabilities"]) // 2
+        return struct.unpack_from("<I", self._buffers["offsets"], row * 4)[0]
+
     def _lookup(
         self, view: PolicyView
     ) -> tuple[tuple[int, ...], tuple[int, ...], bool] | None:
@@ -491,9 +522,8 @@ class SixLayerPolicy:
     ) -> tuple[tuple[int, ...], bool]:
         """Read one menu record's counts and support flag by its global row."""
         row = self._index.starts[key] + index
-        offset = struct.unpack_from("<I", self._buffers["offsets"], row * 4)[0]
         weights = struct.unpack_from(
-            f"<{width}H", self._buffers["probabilities"], offset * 2
+            f"<{width}H", self._buffers["probabilities"], self._offset(row) * 2
         )
         mask = self._index.manifest["support"]["mask"]
         return weights, bool(self._buffers["support"][row] & mask)

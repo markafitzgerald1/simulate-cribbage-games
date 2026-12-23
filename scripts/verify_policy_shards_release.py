@@ -7,6 +7,10 @@ import re
 import sys
 from zipfile import ZipFile
 
+# Version 1 has no play values. The committed pins name a version-1 export
+# until a version-2 one is approved.
+SCHEMAS = ("pegging-policy-shards.v1", "pegging-policy-shards.v2")
+
 
 def verify(archive_path: Path, index_digest: str) -> int:
     """Check the exact archive inventory and every indexed gzip digest."""
@@ -15,8 +19,8 @@ def verify(archive_path: Path, index_digest: str) -> int:
         if hashlib.sha256(index_bytes).hexdigest() != index_digest:
             raise ValueError("shards.json SHA-256 mismatch")
         index = json.loads(index_bytes)
-        if index["schema"] != "pegging-policy-shards.v1" or not index["shards"]:
-            raise ValueError("Expected a nonempty pegging-policy-shards.v1 index")
+        if index["schema"] not in SCHEMAS or not index["shards"]:
+            raise ValueError("Expected a nonempty pegging-policy-shards index")
 
         expected = {"shards.json"}
         for shard in index["shards"]:

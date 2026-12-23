@@ -16,6 +16,8 @@ first job can hand its checkpoint to a second.
 
 `build-inputs`: rebuild only the menus and offsets and check their digests,
 for a job that needs them without a solve (the measurement's input bundle).
+With `--trees` it builds and checks the trees too, for the policy shards' play
+values.
 
 Nothing here publishes."""
 
@@ -368,6 +370,9 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "build-inputs",
         help="Build menus and offsets only and check them against their pins",
     )
+    build.add_argument(
+        "--trees", action="store_true", help="Build and check the trees as well"
+    )
     for command in (solve_job, build):
         command.add_argument("--binary", type=Path, required=True)
         command.add_argument("--output", type=Path, required=True)
@@ -396,7 +401,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments.output.mkdir(parents=True, exist_ok=True)
     job = SolveJob(arguments)
     if arguments.command == "build-inputs":
-        built = job.build_inputs(("menus", "offsets"))
+        built = job.build_inputs(BUILD_ORDER if arguments.trees else BUILD_ORDER[:2])
         print(json.dumps(built, sort_keys=True))
     else:
         print(job.run())
