@@ -899,6 +899,7 @@ def simulate_game(
                     game_score,
                     dealt_hands[0],
                     PONE,
+                    hand_pone_is_this_simulation_first_pone,
                     False,
                     (
                         estimate_first_pone_incomplete_game_wins_and_game_points
@@ -958,6 +959,7 @@ def simulate_game(
                         game_score,
                         dealt_hands[0],
                         PONE,
+                        hand_pone_is_this_simulation_first_pone,
                         False,
                         (
                             (
@@ -1080,6 +1082,7 @@ def simulate_game(
                     game_score,
                     dealt_hands[1],
                     DEALER,
+                    hand_pone_is_this_simulation_first_pone,
                     False,
                     (
                         estimate_first_pone_incomplete_game_wins_and_game_points
@@ -1140,6 +1143,7 @@ def simulate_game(
                         game_score,
                         dealt_hands[1],
                         DEALER,
+                        hand_pone_is_this_simulation_first_pone,
                         False,
                         (
                             (
@@ -1300,7 +1304,7 @@ def simulate_game(
                         if first_pone_to_play
                         else hide_first_dealer_hands
                     ),
-                    game_score,
+                    start_of_hand_scores[-1],
                     first_pone_to_play,
                     dealt_hands[player_to_play],
                     kept_hands[player_to_play],
@@ -1414,7 +1418,7 @@ def simulate_game(
                                 if first_pone_to_play
                                 else hide_first_dealer_hands
                             ),
-                            game_score,
+                            start_of_hand_scores[-1],
                             first_pone_to_play,
                             dealt_hands[player_to_play],
                             kept_hands[player_to_play],
@@ -3420,7 +3424,7 @@ DEFAULT_SELECT_PLAY = play_low_lead_else_pairs_royale_else_run_else_15_else_pair
 def play_based_on_simulation(
     simulated_hand_count: int,
     hide_hand: bool,
-    current_game_score: GameScore,
+    hand_start_score: StartOfHandScore,
     root_simulation_first_pone_is_next_to_play: bool,
     player_to_play_dealt_hand: List[Card],
     player_to_play_kept_hand: Sequence[Card],
@@ -3468,17 +3472,15 @@ def play_based_on_simulation(
         total_play_simulation_count,
         total_play_simulation_count,
         1,
-        Points(
-            current_game_score.first_pone_initial
-            + current_game_score.first_pone_play
-            + current_game_score.first_pone_hand
-            + current_game_score.first_pone_crib
+        (
+            hand_start_score.first_pone_points
+            if pone_is_parent_game_first_pone
+            else hand_start_score.first_dealer_points
         ),
-        Points(
-            current_game_score.first_dealer_initial
-            + current_game_score.first_dealer_play
-            + current_game_score.first_dealer_hand
-            + current_game_score.first_dealer_crib
+        (
+            hand_start_score.first_dealer_points
+            if pone_is_parent_game_first_pone
+            else hand_start_score.first_pone_points
         ),
         player_to_play_dealt_hand if player_to_play_is_first_pone else [],
         player_to_play_dealt_hand if player_to_play_is_first_dealer else [],
@@ -3591,12 +3593,14 @@ def player_select_kept_cards_based_on_simulation(
     current_game_score: GameScore,
     dealt_hand: List[Card],
     player: Player,
+    pone_is_parent_game_first_pone: bool,
     tally_start_of_hand_position_results: bool,
     estimate_first_pone_incomplete_game_wins_and_game_points: bool,
     estimate_first_dealer_incomplete_game_wins_and_game_points: bool,
     hide_missing_incomplete_game_wins_and_game_points_estimates: bool,
     start_of_hand_position_results_tallies: shelve.Shelf,
 ):
+    del tally_start_of_hand_position_results  # Only outer games write tallies.
     total_discard_simulation_count: int = possible_discard_count * simulated_hand_count
     if not hide_hand:
         print(
@@ -3612,17 +3616,15 @@ def player_select_kept_cards_based_on_simulation(
         total_discard_simulation_count,
         total_discard_simulation_count,
         1,
-        Points(
-            current_game_score.first_pone_initial
-            + current_game_score.first_pone_play
-            + current_game_score.first_pone_hand
-            + current_game_score.first_pone_crib
+        (
+            current_game_score.pone_total
+            if pone_is_parent_game_first_pone
+            else current_game_score.dealer_total
         ),
-        Points(
-            current_game_score.first_dealer_initial
-            + current_game_score.first_dealer_play
-            + current_game_score.first_dealer_hand
-            + current_game_score.first_dealer_crib
+        (
+            current_game_score.dealer_total
+            if pone_is_parent_game_first_pone
+            else current_game_score.pone_total
         ),
         dealt_hand if player == PONE else [],
         dealt_hand if player == DEALER else [],
@@ -3644,7 +3646,7 @@ def player_select_kept_cards_based_on_simulation(
         None,
         None,
         None,
-        tally_start_of_hand_position_results,
+        False,
         (
             estimate_first_pone_incomplete_game_wins_and_game_points
             if player == PONE
@@ -4321,8 +4323,8 @@ if __name__ == "__main__":
     if args.process_count == 1:
         simulate_games(*simulate_games_args)
     else:
-        shelf_index = simulate_games_args.index(
-            args_start_of_hand_position_results_tallies
+        shelf_index = [id(argument) for argument in simulate_games_args].index(
+            id(args_start_of_hand_position_results_tallies)
         )
         args_start_of_hand_position_results_tallies.close()
         worker_simulate_games_args = list(simulate_games_args)
