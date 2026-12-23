@@ -198,6 +198,7 @@ class OlderLegacySourcesTest(unittest.TestCase):
         ]
         for one, other in combinations(placed[:3], 2):
             self.assertNotEqual(one, other)
+        self.assertNotEqual(placed[0], placed[3])
         for one in placed:
             self.assertNotEqual(one, code)
         for line in (
