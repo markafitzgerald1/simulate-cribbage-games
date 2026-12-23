@@ -6,7 +6,7 @@ mod common;
 use cfr_inputs::game::State;
 use cfr_inputs::solve::{POLICY_UNITS, certificate};
 use cfr_inputs::support::{Pair, support};
-use cfr_inputs::values::{COST_CAP, NO_VALUE, PlayValues, play_values};
+use cfr_inputs::values::{NO_VALUE, PlayValues, play_values};
 use common::{Small, SmallTrees, build_game, decides, info_of, solve};
 use std::collections::{BTreeMap, HashMap};
 
@@ -169,12 +169,12 @@ fn game() -> Small {
     )
 }
 
-/// Whether `byte` is `payoff`'s cost in hundredths, rounded half up, checked
-/// by where it lies rather than by repeating the division.
-fn holds(byte: u8, shortfall: i128, reach: i128) -> bool {
+/// Whether `cost` is `shortfall / reach` points in hundredths, rounded half up,
+/// checked by where it lies rather than by repeating the division.
+fn holds(cost: u16, shortfall: i128, reach: i128) -> bool {
     let twice = 200 * shortfall;
-    let from = (2 * i128::from(byte) - 1) * reach;
-    from <= twice && (byte == COST_CAP || twice < from + 2 * reach) && byte != NO_VALUE
+    let from = (2 * i128::from(cost) - 1) * reach;
+    from <= twice && twice < from + 2 * reach && cost != NO_VALUE
 }
 
 /// How many decisions' costs differ from the oracle's, and how many of those
@@ -192,14 +192,14 @@ fn compare(small_game: &Small, values: &PlayValues, seen: &HashMap<usize, Seen>)
             after_never_made: after,
         }) = seen.get(&info)
         else {
-            assert!(costs.iter().all(|&byte| byte == NO_VALUE), "menu {info}");
+            assert!(costs.iter().all(|&cost| cost == NO_VALUE), "menu {info}");
             continue;
         };
         let best = payoffs.iter().max().unwrap();
         let right = costs
             .iter()
             .zip(payoffs)
-            .all(|(&byte, payoff)| holds(byte, best - payoff, *reach));
+            .all(|(&cost, payoff)| holds(cost, best - payoff, *reach));
         wrong += usize::from(!right);
         after_never_made += usize::from(*after);
     }
@@ -218,6 +218,8 @@ fn every_cards_cost_matches_a_replay() {
     let (wrong, after_never_made) = compare(&small_game, &values, &seen);
     assert_eq!(wrong, 0, "of {} decisions", seen.len());
     assert!(after_never_made > 100, "only {after_never_made}");
+    // Some costs need the second byte.
+    assert!((256..NO_VALUE).any(|cost| values.costs.contains(&cost)));
     // The totals, the four of a kind hands' deals included, are the replay's
     // and the certificate's, whose Dealer bound is from Pone's side.
     let extra = SCALE / i128::from(POLICY_UNITS).pow(3);

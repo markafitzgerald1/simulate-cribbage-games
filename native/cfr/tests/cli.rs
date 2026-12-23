@@ -348,7 +348,14 @@ fn values_writes_the_costs_and_binds_their_inputs() {
     let game = small_game.game();
     let trees = SmallTrees(&small_game.trees);
     let costs = std::fs::read(dir.join("values.bin")).unwrap();
-    assert_eq!(costs, play_values(&game, &trees, &policy).costs);
+    let read: Vec<u16> = costs
+        .as_chunks()
+        .0
+        .iter()
+        .map(|[low, high]| u16::from(*low) + 256 * u16::from(*high))
+        .collect();
+    assert_eq!(read, play_values(&game, &trees, &policy).costs);
+    assert_eq!(costs.len(), 2 * read.len());
     let exact = certificate(&game, &trees, &policy);
     let file = |path: &Path| driver::sha256(&std::fs::read(path).unwrap());
     let digests = [

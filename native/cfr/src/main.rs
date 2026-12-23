@@ -273,8 +273,8 @@ fn support(options: &Options) -> std::io::Result<()> {
 }
 
 /// Compute what every card costs against the best one, the opponent playing
-/// `--policy` on `--prior`, and write `values.bin`, one byte per action in the
-/// policy's order. `values.json`, written last, binds those bytes to the
+/// `--policy` on `--prior`, and write `values.bin`, one little-endian `u16`
+/// per action in the policy's order. `values.json`, written last, binds those bytes to the
 /// SHA-256 of every input, and records each seat's best-response total from
 /// the certificate of the same inputs, their denominator and the exposure. The
 /// values' own totals must match those before anything is written.
@@ -303,6 +303,7 @@ fn values(options: &Options) -> std::io::Result<()> {
         [exact.upper, -exact.lower],
         "the values' totals differ from the certificate's best responses"
     );
+    let costs = driver::u16_bytes(&values.costs);
     let record = format!(
         "{{\"menus_sha256\":\"{}\",\"trees_sha256\":\"{}\",\"offsets_sha256\":\"{}\",\"prior_sha256\":\"{}\",\"policy_sha256\":\"{}\",\"values_sha256\":\"{}\",\"pone_best_response\":{},\"dealer_best_response\":{},\"denominator\":{},\"exposure\":{}}}\n",
         menus_digest,
@@ -310,13 +311,13 @@ fn values(options: &Options) -> std::io::Result<()> {
         driver::sha256(&offsets_bytes(&menus)),
         driver::sha256(&prior_bytes),
         driver::sha256(&policy_bytes),
-        driver::sha256(&values.costs),
+        driver::sha256(&costs),
         values.totals[0],
         values.totals[1],
         exact.denominator,
         exact.exposure()
     );
-    driver::write_atomic(&options.output.join("values.bin"), &values.costs)?;
+    driver::write_atomic(&options.output.join("values.bin"), &costs)?;
     driver::write_atomic(&options.output.join("values.json"), record.as_bytes())
 }
 

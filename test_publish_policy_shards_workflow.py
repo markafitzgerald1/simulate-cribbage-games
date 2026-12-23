@@ -250,7 +250,32 @@ class PolicyShardsReleaseStepsTest(unittest.TestCase):
         self.assertEqual(release["body"].splitlines()[0], link)
 
 
+V2_UNITS = {"values_per_point": 100, "no_value": 65535}
+
+
 class VerifyPolicyShardsReleaseTest(unittest.TestCase):
+    def test_rejects_a_version_2_index_with_other_value_units(self) -> None:
+        # The first is the unpublished draft's, whose values took one byte.
+        data = gzip.compress(b"CPS2rows")
+        entry = {"file": SHARD, "sha256": hashlib.sha256(data).hexdigest()}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "policy.zip"
+            for units in (
+                {"values_per_point": 100, "value_cap": 254, "no_value": 255},
+                {**V2_UNITS, "values_per_point": 10},
+                {},
+            ):
+                index = json.dumps(
+                    {"schema": "pegging-policy-shards.v2", "shards": [entry], **units}
+                ).encode()
+                with ZipFile(path, "w") as archive:
+                    archive.writestr("shards.json", index)
+                    archive.writestr(SHARD, data)
+                with self.subTest(units=units), self.assertRaisesRegex(
+                    ValueError, "value units"
+                ):
+                    verify(path, hashlib.sha256(index).hexdigest())
+
     def test_rejects_changed_or_unlisted_bytes(self) -> None:
         data, newer = (gzip.compress(magic + b"rows") for magic in (b"CPS1", b"CPS2"))
         entry = {"file": SHARD, "sha256": hashlib.sha256(data).hexdigest()}
@@ -277,7 +302,10 @@ class VerifyPolicyShardsReleaseTest(unittest.TestCase):
             path = Path(directory) / "policy.zip"
             for entries, members, version, error in cases:
                 with self.subTest(error=error, members=members):
-                    index = json.dumps({"schema": version, "shards": entries}).encode()
+                    units = V2_UNITS if version == v2 else {}
+                    index = json.dumps(
+                        {"schema": version, "shards": entries, **units}
+                    ).encode()
                     with ZipFile(path, "w") as archive:
                         for name, content in {"shards.json": index, **members}.items():
                             archive.writestr(name, content)

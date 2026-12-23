@@ -129,7 +129,7 @@ and a re-pin and fresh certificates if the bytes change.
 | `solve.rs` | the CFR+ iteration, the rounded policy, the exact `i128` certificate |
 | `driver.rs` | checkpoints, `policy-N.bin`, `certificate-N.json`, `policy.bin` |
 | `support.rs` | `support.bin` |
-| `values.rs` | `values.bin`, one byte per action in the policy's order; `values.json` binds it to its inputs |
+| `values.rs` | `values.bin`, one `u16` per action in the policy's order; `values.json` binds it to its inputs |
 
 The solve driver's behavior:
 
@@ -190,8 +190,9 @@ shipped chain passes one pair, the solved policy with the prior it was solved
 on.
 
 `values` needs the menu and tree folders. It writes each card's cost in
-hundredths of a point of pegging margin, rounded half up, with 254 for 2.54
-points or more and 255 at decisions the opponent's policy never leads to; the
+hundredths of a point of pegging margin, rounded half up, as a little-endian
+16-bit integer, with 65535 at decisions the opponent's policy never leads to. It
+stops if a cost would reach that. The
 [shard contract](../../docs/policy-shards.md) says what the costs mean. Its
 record holds the SHA-256 of every input, so a reader can refuse values made
 from other bytes, and the certificate's two best-response totals, their

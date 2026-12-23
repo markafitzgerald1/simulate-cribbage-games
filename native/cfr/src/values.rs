@@ -15,17 +15,17 @@ use super::solve::{Game, POLICY_UNITS, Trees, root};
 use super::trees::{Menus, Node, TAG, Tree, leaf};
 use rayon::prelude::*;
 
-/// The byte of a card with no value: the opponent's policy never leads to its
+/// Stands for a card with no value: the opponent's policy never leads to its
 /// decision.
-pub const NO_VALUE: u8 = 255;
-/// The byte of every cost that rounds to 2.54 points or more.
-pub const COST_CAP: u8 = 254;
+pub const NO_VALUE: u16 = u16::MAX;
 
-/// `shortfall / reach` points in hundredths, rounded half up, at most
-/// `COST_CAP`. `shortfall` must not be negative, and `reach` must be positive.
-pub fn cost_byte(shortfall: i128, reach: i128) -> u8 {
+/// `shortfall / reach` points in hundredths, rounded half up. `shortfall` must
+/// not be negative, and `reach` must be positive. A cost that would reach
+/// `NO_VALUE` is an error, never capped.
+pub fn cost(shortfall: i128, reach: i128) -> u16 {
     let hundredths = (200 * shortfall + reach) / (2 * reach);
-    u8::try_from(hundredths.min(COST_CAP.into())).expect("cost")
+    assert!(hundredths < NO_VALUE.into(), "a cost needs over two bytes");
+    u16::try_from(hundredths).expect("a cost is not negative")
 }
 
 /// The decisions of one seat's own hand: one menu file.
@@ -173,9 +173,9 @@ impl Pass<'_> {
 
 /// Every card's cost, and what the values behind them add up to.
 pub struct PlayValues {
-    /// One byte per action slot, in the policy's order: the card's cost in
-    /// hundredths of a point, `COST_CAP` or `NO_VALUE`.
-    pub costs: Vec<u8>,
+    /// By action slot, in the policy's order: the card's cost in hundredths of
+    /// a point, or `NO_VALUE`.
+    pub costs: Vec<u16>,
     /// Pone's and Dealer's best-response totals, each from its own side, in
     /// units of `1 / Certificate::denominator` points: the best first card of
     /// every deal, and the payoff of the hands that never have a choice (four
@@ -219,7 +219,7 @@ pub fn play_values(game: &Game, trees: &dyn Trees, policy: &[u16]) -> PlayValues
                     if reach == 0 {
                         NO_VALUE
                     } else {
-                        cost_byte(best - payoff, reach)
+                        cost(best - payoff, reach)
                     }
                 }));
             }
@@ -233,33 +233,36 @@ pub fn play_values(game: &Game, trees: &dyn Trees, policy: &[u16]) -> PlayValues
 mod tests {
     use super::*;
 
-    /// The bytes are the file format, so they are written out here: a test in
-    /// terms of the constants would pass with any other cap.
+    /// The numbers are the file format, so they are written out here.
     #[test]
-    fn costs_round_half_up_and_stop_at_the_cap() {
-        for (shortfall, reach, byte) in [
+    fn costs_round_half_up_without_a_cap() {
+        for (shortfall, reach, hundredths) in [
             (0, 7, 0),
             // 0.005 points is half of one unit; just under it is none.
             (1, 200, 1),
             (4_999, 1_000_000, 0),
             (3, 200, 2),
             (1, 1, 100),
-            // 2.535 rounds up to 254, and nothing reaches NO_VALUE.
-            (2_534_999, 1_000_000, 253),
-            (507, 200, 254),
-            (254, 100, 254),
-            (509, 200, 254),
-            (255, 100, 254),
-            (254, 1, 254),
+            // Costs that one byte could not hold.
+            (2_555_000, 1_000_000, 256),
+            (20_596_143, 1_000_000, 2_060),
+            // The last cost before the one that means no value.
+            (655_344_999, 1_000_000, 65_534),
         ] {
-            assert_eq!(cost_byte(shortfall, reach), byte, "{shortfall}/{reach}");
+            assert_eq!(cost(shortfall, reach), hundredths, "{shortfall}/{reach}");
         }
-        assert_eq!((COST_CAP, NO_VALUE), (254, 255));
+        assert_eq!(NO_VALUE, 65_535);
         // The largest inputs the prior's mass limit allows: no overflow, and
-        // a difference far below what f64 could hold still decides the byte.
+        // a difference far below what f64 could hold still decides the cost.
         let reach = i128::from(super::super::solve::MASS_LIMIT) * 1_000_000_000;
-        assert_eq!(cost_byte(254 * reach, reach), 254);
-        assert_eq!(cost_byte(reach / 200, reach), 1);
-        assert_eq!(cost_byte(reach / 200 - 1, reach), 0);
+        assert_eq!(cost(121 * reach, reach), 12_100);
+        assert_eq!(cost(reach / 200, reach), 1);
+        assert_eq!(cost(reach / 200 - 1, reach), 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "a cost needs over two bytes")]
+    fn a_cost_never_becomes_no_value() {
+        cost(655_345, 1_000);
     }
 }

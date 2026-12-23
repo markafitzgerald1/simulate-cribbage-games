@@ -22,8 +22,7 @@ from artifact_pipeline.six_layer_policy import DENOMINATOR, SixLayerPolicy
 SCHEMA = "pegging-policy-shards.v2"
 MAGIC = b"CPS2"
 VALUES_PER_POINT = 100
-VALUE_CAP = 254
-NO_VALUE = 255
+NO_VALUE = 0xFFFF
 PINNED_DIGESTS = Path(__file__).resolve().parents[1] / "native/cfr/digests.json"
 RANK_LABELS = "A23456789TJQK"
 DESCRIPTION = (
@@ -32,8 +31,9 @@ DESCRIPTION = (
     "population that was not jointly refined with it. A value is what a card "
     "costs against the best card, in hundredths of a point of expected pegging "
     "margin, the player's points minus the opponent's, when the opponent plays "
-    "this policy and the player plays as well as possible afterwards. Values are against this policy only, not a perfect opponent, "
-    "and ignore the player's discards and the starter."
+    "this policy and the player plays as well as possible afterwards. Values "
+    "are against this policy only, not a perfect opponent, and ignore the "
+    "player's discards and the starter."
 )
 
 Row = tuple[int, tuple[int, ...], tuple[int, ...], bool]
@@ -47,7 +47,9 @@ def hand_key(hand: Iterable[int]) -> str:
 def encode_shard(rows: list[Row], values: bytes) -> bytes:
     """Lay one menu out column by column, so gzip sees runs of like bytes.
 
-    `values` holds one byte per action, in the rows' order.
+    `values` holds each action's cost, a little-endian unsigned 16-bit number,
+    in the rows' order. Its two bytes stay together: a column of low bytes and
+    one of high bytes compressed 5% worse.
     """
     histories, ranks, widths, support, counts = (bytearray() for _ in range(5))
     previous = 0
@@ -100,16 +102,17 @@ def load_values(folder: Path, policy: SixLayerPolicy) -> bytes:
     ):
         if record[f"{name}_sha256"] != digest:
             raise ValueError(f"Values were computed from other bytes: {name}")
-    if len(values) * 2 != manifest["probabilities"]["bytes"]:
-        raise ValueError("Values must hold one byte per policy action")
+    if len(values) != manifest["probabilities"]["bytes"]:
+        raise ValueError("Values must hold two bytes per policy action")
     return values
 
 
 def check_values(rows: list[Row], values: bytes) -> None:
     """Require costs at exactly the supported rows, each with a best card."""
+    every_cost = struct.unpack(f"<{len(values) // 2}H", values)
     start = 0
     for history, legal, _, supported in rows:
-        costs = values[start : start + len(legal)]
+        costs = every_cost[start : start + len(legal)]
         start += len(legal)
         valued = min(costs) == 0 and max(costs) != NO_VALUE
         empty = min(costs) == NO_VALUE
@@ -166,7 +169,8 @@ def export(
             if not rows:
                 continue
             own = (ROLES[key // len(hands)], hands[key % len(hands)])
-            costs = values[policy.menu_slots(key)]
+            slots = policy.menu_slots(key)
+            costs = values[2 * slots.start : 2 * slots.stop]
             check_values(rows, costs)
             shards.append(_write_shard(output, own, rows, costs))
         index = {
@@ -174,7 +178,6 @@ def export(
             "description": DESCRIPTION,
             "probability_denominator": DENOMINATOR,
             "values_per_point": VALUES_PER_POINT,
-            "value_cap": VALUE_CAP,
             "no_value": NO_VALUE,
             "values_sha256": _sha256(values),
             "policy_manifest_sha256": manifest_sha256,

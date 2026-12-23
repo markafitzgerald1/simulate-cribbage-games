@@ -1122,7 +1122,9 @@ stored average by the player's own earlier choices, so after a card the policy
 never makes the rows are mostly even splits, and following them would charge
 that card for coin-flip play later. For the same reason never read an even
 split there as the solver's advice. A reached decision's payoffs can all be
-zero, so record reach separately from payoff. Keep `native/cfr/src/values.rs`
+zero, so record reach separately from payoff. Measure the largest real value
+before fixing a stored number's width, and stop rather than clamp above it: a
+draft that capped costs at one byte's 2.54 points hid 5% of them. Keep `native/cfr/src/values.rs`
 apart from the certificate's code: the equality of their totals is evidence
 only while they are two computations. That total needs the four-of-a-kind
 hands, which have no rows, and Dealer's bound has the opposite sign. The

@@ -113,6 +113,14 @@ fn f64_bytes(values: &[f64]) -> Vec<u8> {
         .collect()
 }
 
+/// The little-endian bytes of `values`, in order.
+pub fn u16_bytes(values: &[u16]) -> Vec<u8> {
+    values
+        .iter()
+        .flat_map(|value| value.to_le_bytes())
+        .collect()
+}
+
 fn f64s(bytes: &[u8]) -> Vec<f64> {
     let (chunks, rest) = bytes.as_chunks::<8>();
     assert!(rest.is_empty(), "f64 array length");
@@ -202,10 +210,7 @@ fn certify(
 ) -> io::Result<bool> {
     let began = Instant::now();
     let policy = solver.rounded(game);
-    let bytes: Vec<u8> = policy
-        .iter()
-        .flat_map(|probability_units| probability_units.to_le_bytes())
-        .collect();
+    let bytes = u16_bytes(&policy);
     write_atomic(&dir.join(format!("policy-{it}.bin")), &bytes)?;
     let certificate = super::solve::certificate(game, trees, &policy);
     let json = certificate_json(it, &certificate, began.elapsed().as_secs_f64());

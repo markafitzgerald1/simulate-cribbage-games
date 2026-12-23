@@ -91,7 +91,7 @@ decision is forced, the four of a kind, has no menu and no file.
 `shards.json` is UTF-8 JSON with sorted keys and no spaces, ending in one
 newline. It holds `schema` (`pegging-policy-shards.v2`), a `description` of
 the policy's and the values' limits, `probability_denominator` (1000),
-`values_per_point` (100), `value_cap` (254), `no_value` (255), the
+`values_per_point` (100), `no_value` (65535), the
 `values_sha256` of all the values in policy order, the source
 `policy_manifest_sha256` and `behavioral_fingerprint`, and `shards`: one
 object per file in canonical seat (Pone then Dealer) and hand order, with
@@ -108,9 +108,12 @@ against the best card at the same decision, when the opponent plays the
 published policy and the player plays as well as possible afterwards. The
 margin is the player's pegging points minus the opponent's, so a card that
 gives the opponent two points costs as much as one that gives up two of the
-player's own. It is stored in hundredths of a point, rounded half up from exact
-integers: the best card is 0, 254 means the rounded cost is 2.54 points or
-more, and 255 means no value.
+player's own. It is stored in hundredths of a point in two bytes, rounded half
+up from exact integers: the best card is 0, 2060 means 20.60 points, and 65535
+means no value. Nothing is capped, and `values` stops if a cost would reach
+65535. The largest cost of the measured policy is 20.60 points; one byte could
+not hold hundredths up to there, and 5% of its valued cards cost more than one
+byte's 2.54.
 
 Every row with the support flag has a value for every legal card, and no other
 row has any. That includes rows after a card the policy never makes, where the
@@ -136,7 +139,9 @@ Limits:
 `CPS2` reads "Cribbage Policy Shard, version 2". A layout change ships
 with a new magic. Version 1 (`CPS1`) had every column here but the last,
 with the same bytes; its readers must reject this version, by the magic or
-the index's `schema`.
+the index's `schema`. A draft of version 2, never published, stored each value
+in one byte, with 255 for none. No reader of it was released, so the number did
+not change; its index says `no_value` 255, which the release check refuses.
 
 A decompressed shard is little-endian, column by column so that gzip sees
 runs of similar bytes. With `n` rows:
@@ -150,7 +155,7 @@ runs of similar bytes. With `n` rows:
 | n | each row's width, the number of legal ranks (2 to 4) |
 | n | 1 when the row's support byte shares a bit with the manifest's mask |
 | 2 per action | each row's counts, unsigned 16-bit, summing to 1000 |
-| 1 per action | each row's values, unsigned 8-bit |
+| 2 per action | each row's values, unsigned 16-bit |
 
 Rows are the menu's rows in ascending packed history, so every delta after
 the first is positive; histories use the menu's nibble packing (rank + 1, go
@@ -175,10 +180,13 @@ Measured on the bundle pinned by `examples/fixed-play-inputs.json` (bundle run
 
 | Compressed bytes | Version 1 | Version 2 |
 | --- | --- | --- |
-| All shards | 32,980,231 | 57,199,159 (1.73 times) |
-| Median | 5,550 | 10,094 |
-| 95th percentile | 27,588 | 46,683 |
-| Largest (`dealer/9_J_Q_K.bin.gz`, 102,326 rows) | 64,022 | 94,542 |
+| All shards | 32,980,231 | 63,269,992 (1.92 times) |
+| Median | 5,550 | 11,187 |
+| 95th percentile | 27,588 | 51,213 |
+| Largest (`dealer/9_J_Q_K.bin.gz`, 102,326 rows) | 64,022 | 101,292 |
+
+A cost's two bytes are stored together. Split into a column of low bytes and one
+of high bytes, all shards came to 66,735,053 bytes, 5% more.
 
 On an Apple M2, rebuilding the menus and trees took two minutes, the costs 80
 seconds and the export about four minutes on its own. A trial that pruned the

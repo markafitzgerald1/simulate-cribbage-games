@@ -27,13 +27,20 @@ from artifact_pipeline.six_layer_policy import SixLayerPolicy, verified_componen
 from artifact_pipeline.test_fixed_policy_fixtures import FIXTURE, bind, make_bundle
 from artifact_pipeline.test_six_layer_policy import temporary_directory
 
+NONE = 65535
+
+
+def pack(*costs: int) -> bytes:
+    return struct.pack(f"<{len(costs)}H", *costs)
+
 
 def fixture_values() -> bytes:
     """Costs for the checked-in rows: distinct where a row has support."""
-    costs = bytearray()
+    values = b""
     for index, row in enumerate(json.loads(FIXTURE.read_text())["rows"]):
-        costs += bytes([index + 1, 0, 254] if row["support"] else [255, 255, 255])
-    return bytes(costs)
+        costs = (index + 1, 0, 2060 + index) if row["support"] else (NONE,) * 3
+        values += pack(*costs)
+    return values
 
 
 def write_values(folder: Path, manifest_path: Path, **changes: str) -> None:
@@ -92,11 +99,11 @@ def decode_shard(payload: bytes, magic: bytes = b"CPS2") -> list[tuple]:
                 tuple(ranks[4 * index : 4 * index + width]),
                 struct.unpack_from(f"<{width}H", payload, position + 2 * action),
                 bool(support[index]),
-                tuple(values[action : action + width]),
+                struct.unpack_from(f"<{width}H", values, 2 * action),
             )
         )
         action += width
-    if len(values) != action:
+    if len(values) != 2 * action:
         raise ValueError("trailing bytes")
     return rows
 
@@ -131,14 +138,14 @@ class ExportTest(BundleTestCase):
             + bytes([1, 0])
             + struct.pack("<5H", 1000, 0, 250, 0, 750)
         )
-        costs = bytes([0, 31, 255, 255, 255])
+        costs = bytes([0, 0, 12, 8, 255, 255, 255, 255, 255, 255])
         payload = encode_shard(rows, costs)
         # Version 1 was these columns under its own magic, so everything but
         # the magic and the new last column is unchanged.
         self.assertEqual(payload, b"CPS2" + columns + costs)
         self.assertEqual(
             decode_shard(payload),
-            [(*rows[0], (0, 31)), (*rows[1], (255, 255, 255))],
+            [(*rows[0], (0, 2060)), (*rows[1], (65535, 65535, 65535))],
         )
         with self.assertRaisesRegex(ValueError, "magic"):
             decode_shard(payload, magic=b"CPS1")
@@ -176,8 +183,13 @@ class ExportTest(BundleTestCase):
                 )
                 rows = decode_shard(payload)
                 self.assertEqual([row[:4] for row in rows], policy.menu_rows(key))
-                costs = b"".join(bytes(row[4]) for row in rows)
-                self.assertEqual(costs, fixture_values()[policy.menu_slots(key)])
+                costs = [cost for row in rows for cost in row[4]]
+                self.assertEqual(
+                    costs,
+                    list(memoryview(fixture_values()).cast("H"))[
+                        policy.menu_slots(key)
+                    ],
+                )
                 self.assertEqual(shard["rows"], len(rows))
                 self.assertEqual(
                     shard["file"],
@@ -220,7 +232,8 @@ class ExportTest(BundleTestCase):
         index = json.loads((self.root / "out" / "shards.json").read_text())
         self.assertEqual(index["probability_denominator"], 1000)
         self.assertEqual(index["values_per_point"], 100)
-        self.assertEqual((index["value_cap"], index["no_value"]), (254, 255))
+        self.assertEqual(index["no_value"], 65535)
+        self.assertNotIn("value_cap", index)
         self.assertEqual(
             index["values_sha256"], hashlib.sha256(fixture_values()).hexdigest()
         )
@@ -312,27 +325,33 @@ class ExportTest(BundleTestCase):
                 export(self.manifest, self.digest, self.values, self.root / "out")
 
     def test_rejects_values_of_another_length(self):
-        short = fixture_values()[:-1]
-        digest = hashlib.sha256(short).hexdigest()
-        write_values(self.values, self.manifest, values=digest)
-        (self.values / "values.bin").write_bytes(short)
-        with self.assertRaisesRegex(ValueError, "one byte per policy action"):
-            export(self.manifest, self.digest, self.values, self.root / "out")
+        # The second is what a run from before the costs took two bytes wrote.
+        right = fixture_values()
+        for wrong in (right[:-2], right[::2]):
+            digest = hashlib.sha256(wrong).hexdigest()
+            write_values(self.values, self.manifest, values=digest)
+            (self.values / "values.bin").write_bytes(wrong)
+            with self.subTest(size=len(wrong)), self.assertRaisesRegex(
+                ValueError, "two bytes per policy action"
+            ):
+                export(self.manifest, self.digest, self.values, self.root / "out")
 
     def test_rejects_values_that_disagree_with_support(self):
         # The second row is wrong, so a check that never advances passes it.
         first = (0, (2, 5), (1000, 0), True)
         for supported, costs in (
-            (True, (255, 255, 255)),
-            (True, (0, 255, 3)),
+            (True, (NONE, NONE, NONE)),
+            (True, (0, NONE, 3)),
             (True, (1, 2, 3)),
+            (True, (256, 512, 768)),
             (False, (0, 1, 2)),
-            (False, (7, 255, 255)),
+            (False, (7, NONE, NONE)),
+            (False, (255, 255, 255)),
         ):
             row = (0x31, (0, 3, 9), (250, 0, 750), supported)
             with self.subTest(supported=supported, costs=costs):
                 with self.assertRaisesRegex(ValueError, "history 0x31"):
-                    check_values([first, row], bytes([4, 0, *costs]))
+                    check_values([first, row], pack(4, 0, *costs))
 
     def test_output_folder_must_be_empty(self):
         (self.root / "out").mkdir()
