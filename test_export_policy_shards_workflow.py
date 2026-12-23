@@ -76,12 +76,14 @@ class ExportPolicyShardsWorkflowTest(unittest.TestCase):
                 "Rebuild the menus, offsets and trees against their pins",
                 "Compute what every card costs",
                 "Export the shards",
+                "Report free disk after the export",
                 "Preserve the shards and their index",
             ],
         )
         for step in self.steps:
             with self.subTest(step=step.get("name", step.get("uses"))):
-                self.assertNotIn("if", step)
+                if step.get("name") != "Report free disk after the export":
+                    self.assertNotIn("if", step)
                 self.assertNotIn("continue-on-error", step)
                 self.assertNotIn("shell", step)
         self.assertNotIn("with", self.step("actions/checkout@v7"))
@@ -94,6 +96,11 @@ class ExportPolicyShardsWorkflowTest(unittest.TestCase):
         solve = load(ROOT / ".github/actions/cfr-solve-job/action.yml")
         steps = {step.get("name"): step for step in solve["runs"]["steps"]}
         self.assertEqual(self.step("Free disk")["run"], steps["Free disk"]["run"])
+
+    def test_free_disk_is_reported_even_after_a_failure(self) -> None:
+        # Catches a report that a failed step would skip.
+        report = self.step("Report free disk after the export")
+        self.assertEqual((report["if"], report["run"]), ("always()", "df -h /"))
 
     def test_the_job_requires_the_approved_first_attempt_on_main(self) -> None:
         # Catches a guard that drops one condition, or the exact main check.

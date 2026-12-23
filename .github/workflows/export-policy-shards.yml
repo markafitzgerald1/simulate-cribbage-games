@@ -102,6 +102,9 @@ jobs:
             --policy-manifest-sha256 "$MANIFEST_SHA256" \
             --values cfr-work \
             --output shards | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Report free disk after the export
+        if: always()
+        run: df -h /
       - name: Preserve the shards and their index
         uses: actions/upload-artifact@v7
         with:
