@@ -281,6 +281,18 @@ class ExportTest(unittest.TestCase):
             ):
                 export(self.manifest, self.digest, self.values, self.root / "out")
 
+    def test_rejects_a_bundle_made_from_other_menus_or_offsets(self):
+        # The values and the pins agree, but the bundle holds other rows.
+        for name in ("menus", "offsets"):
+            write_values(self.values, self.manifest, **{name: "0" * 64})
+            pins = json.loads((self.values / "pins.json").read_text())
+            pins["reproducible"][name] = "0" * 64
+            (self.values / "pins.json").write_text(json.dumps(pins))
+            with self.subTest(name=name), self.assertRaisesRegex(
+                ValueError, f"other bytes: {name}"
+            ):
+                export(self.manifest, self.digest, self.values, self.root / "out")
+
     def test_rejects_inputs_other_than_the_pinned_ones(self):
         # The bundle and the values agree, but not with this source's pins.
         for name in ("menus", "offsets", "trees"):
