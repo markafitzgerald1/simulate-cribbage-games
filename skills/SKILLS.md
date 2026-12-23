@@ -72,6 +72,12 @@ default skill for documentation and Python backend work.
     replace this gate. If review is unavailable or incomplete, report that
     status without claiming readiness. See `AGENTS.md`, "Pull Request Readiness".
 
+For fixed-play archive workflow changes, use the offline GitHub stub to
+exercise corrupt handoffs, release collisions and draft asset mismatches.
+The [archive runbook](../docs/fixed-play-archives.md) gives the read-only
+verification procedure for real source ZIPs. Dispatch and publication require
+the maintainer's approval.
+
 For pegging-policy shard publication changes, verify the pinned ZIP itself,
 the index inside it, and every indexed gzip digest. The release uses the ZIP
 as a single asset because the shard count exceeds GitHub's per-release limit.
