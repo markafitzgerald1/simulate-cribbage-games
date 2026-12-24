@@ -159,13 +159,15 @@ The floor helps in two places: rows after a player's own abandoned play, which
 the averaging gave little or no weight, and, through them, the policy's answers
 after the opponent's unexpected plays. The table measures the second.
 
-The gain is partial. After T iterations the floor has added about
-0.0001 x T^2 / 2 of weight behind one abandoned play, 0.8 at 128 iterations and
-13 at 512, while playing it fully for the first t iterations added about
-t^2 / 2. Unless the play was dropped within the first few iterations, those
-early answers still outweigh the later ones. Behind two abandoned plays in a
-row the floor adds about 0.0001 as much again, so those rows stay close to
-their early-iteration or even-split answers. Before publishing a full-size
+The gain is partial. A row's weight is the sum over iterations of the iteration
+number times the product of the player's earlier own probabilities. When one of
+those is at the floor and the rest are 1, T iterations of the floor add at most
+about 0.0001 x T^2 / 2: 0.8 at 128 iterations and 13 at 512. Playing it fully
+for the first t iterations added about t^2 / 2, so unless the play was dropped
+within the first few iterations, those early answers still outweigh the later
+ones. Two plays at the floor add another factor of 0.0001, so such a row can
+stay close to whatever it gathered early, an even split included.
+Before publishing a full-size
 policy, count its near-even rows behind one and behind two of the player's own
 zero-count plays.
 
@@ -197,7 +199,7 @@ these to compare the two solvers, not to predict full-size figures.
 
 A published policy keeps its old rows until the whole chain is run again:
 solve, bundle, input pins, play-table measurement, release, then the policy
-shards. That publication also updates what the
+shards. The publication needs a documentation change with it, to what the
 [shard contract](../../docs/policy-shards.md) says of the published bundle and
 its sizes and costs. Each dispatch and publication needs the maintainer's approval. The
 last solve job under version 2 took 50 minutes; the floor makes the walk visit
