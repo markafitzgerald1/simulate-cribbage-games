@@ -6,7 +6,9 @@ mod common;
 
 use cfr_inputs::driver::{self, Outcome};
 use cfr_inputs::game::State;
-use cfr_inputs::solve::{Certificate, Game, MASS_LIMIT, POLICY_UNITS, Solver, certificate};
+use cfr_inputs::solve::{
+    Certificate, Game, MASS_LIMIT, MIN_PROBABILITY, POLICY_UNITS, Solver, certificate,
+};
 use common::{
     DEALERS, PONES, Small, SmallTrees, bits, build_game, decides, info_of, matched, small, solve,
 };
@@ -97,6 +99,65 @@ fn certificate_joint_value_matches_a_direct_replay() {
     // Each player's best response does at least as well as the policy itself.
     assert!(exact.upper * i128::from(POLICY_UNITS).pow(3) >= exact.joint);
     assert!(exact.lower * i128::from(POLICY_UNITS).pow(3) <= exact.joint);
+}
+
+/// The answers after a play the player stops making must keep gathering
+/// weight: without the floor their average stays where early iterations left
+/// it, or empty.
+#[test]
+fn every_decision_keeps_learning_behind_plays_its_player_stops_making() {
+    let small_game = small();
+    let menus = &small_game.menus;
+    let before = solve(&small_game, 2, 40);
+    let after = solve(&small_game, 2, 41);
+    let mut abandoned = 0;
+    for i in 0..menus.len() {
+        let off = menus.offset[i] as usize;
+        let slots = off..off + usize::from(menus.width[i]);
+        assert!(
+            before.sigma[slots.clone()]
+                .iter()
+                .all(|&probability| probability >= MIN_PROBABILITY),
+            "menu {i}"
+        );
+        if menus.parent[i] == u32::MAX {
+            continue;
+        }
+        let parent = menus.offset[menus.parent[i] as usize] as usize;
+        if before.sigma[parent + usize::from(menus.parent_action[i])] > 2.0 * MIN_PROBABILITY {
+            continue;
+        }
+        abandoned += 1;
+        let total = |solver: &Solver| solver.average[slots.clone()].iter().sum::<f64>();
+        assert!(total(&after) > total(&before), "menu {i}");
+    }
+    assert!(abandoned > 0, "the solve must abandon some plays");
+}
+
+/// Regret matching runs on the strategy before the floor, so a row whose regret
+/// favors a single action compares that action with itself and leaves its
+/// regret alone. Measuring against the floored strategy would move it.
+#[test]
+fn a_rows_sole_favorite_keeps_its_regret() {
+    let small_game = small();
+    let game = small_game.game();
+    let menus = &small_game.menus;
+    let mut solver = solve(&small_game, 2, 12);
+    let before = solver.regret.clone();
+    solver.update(&game, &SmallTrees(&small_game.trees), 0, 13);
+    let mut favorites = 0;
+    for i in 0..menus.starts[1820] as usize {
+        let off = menus.offset[i] as usize;
+        let row = &before[off..off + usize::from(menus.width[i])];
+        let mut positive = (0..row.len()).filter(|&action| row[action] > 0.0);
+        let (Some(action), None) = (positive.next(), positive.next()) else {
+            continue;
+        };
+        favorites += 1;
+        let change = (solver.regret[off + action] - row[action]).abs();
+        assert!(change <= 1e-12, "menu {i} moved by {change}");
+    }
+    assert!(favorites > 0, "some row must have a sole favorite");
 }
 
 #[test]
@@ -511,11 +572,11 @@ fn small_game_arithmetic_is_pinned() {
     };
     assert_eq!(
         digest(&solver.regret),
-        "2631fcb0bf9854636d4098f9c70aa0bfb8f8ae42debed5d7b77763be5415c066"
+        "7e73a0e946da0dbb2e73edeacd2e7d09bc69ad5e8149f7b5414dce0ffdcb8a4c"
     );
     assert_eq!(
         digest(&solver.average),
-        "78c5a2e1ef7f015324e217a398028515f3ce277924f6d88de44de1f5e00636b3"
+        "35562929443f6f42a6c0bca430bc5b2f949952e746c41a51f40b14d9bb300363"
     );
 }
 

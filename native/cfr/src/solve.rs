@@ -26,6 +26,18 @@ use super::trees::{Menus, Node, TAG, Tree, leaf};
 use rayon::prelude::*;
 use std::path::Path;
 
+/// The least probability each legal action is played with while solving.
+///
+/// The average is weighted by the player's own reach, so once a player stops
+/// making a play, the answers after it get no further weight and the stored
+/// rows stay at or near an even split, although the opponent can be punished
+/// there. With this floor every row keeps gathering weight. Each row plays
+/// `x = MIN_PROBABILITY + (1 - width * MIN_PROBABILITY) * y`, and regret
+/// matching runs on `y` (Farina, Kroer and Sandholm, 2017). The floor is a
+/// tenth of one `POLICY_UNITS` unit, so rounding drops almost all of it from
+/// the policy itself.
+pub const MIN_PROBABILITY: f64 = 0.0001;
+
 /// Probability units per menu in the rounded policy.
 pub const POLICY_UNITS: u32 = 1000;
 
@@ -134,9 +146,6 @@ fn walk(
     let mut total = 0.0;
     for action in 0..width {
         let prob = sigma[off + action];
-        if actor != role && prob == 0.0 {
-            continue;
-        }
         let child = walk(
             menus,
             sigma,
@@ -159,7 +168,7 @@ fn walk(
     total
 }
 
-/// Solver state: cumulative positive regrets, current strategy and linear
+/// Solver state: cumulative positive regrets, current floored strategy and linear
 /// average, one entry per action slot.
 pub struct Solver {
     pub regret: Vec<f64>,
@@ -182,16 +191,28 @@ impl Trees for TreeFiles<'_> {
     }
 }
 
-fn strategy(regret: &[f64], sigma: &mut [f64]) {
+/// Regret matching: probabilities in proportion to the positive regrets, or
+/// an even split when there are none.
+fn match_regret(regret: &[f64], matched: &mut [f64]) {
     let total = regret
         .iter()
         .fold(0.0, |sum, &positive_regret| sum + positive_regret);
-    for (probability, &positive_regret) in sigma.iter_mut().zip(regret) {
+    for (probability, &positive_regret) in matched.iter_mut().zip(regret) {
         *probability = if total == 0.0 {
             1.0 / regret.len() as f64
         } else {
             positive_regret / total
         };
+    }
+}
+
+/// The strategy a row plays: regret matching with every action raised to at
+/// least [`MIN_PROBABILITY`].
+fn strategy(regret: &[f64], sigma: &mut [f64]) {
+    match_regret(regret, sigma);
+    let keep = 1.0 - sigma.len() as f64 * MIN_PROBABILITY;
+    for probability in sigma {
+        *probability = MIN_PROBABILITY + keep * *probability;
     }
 }
 
@@ -340,9 +361,13 @@ impl Solver {
                         ..menus.offset[j] as usize - lo + usize::from(menus.width[j]);
                     let vals =
                         &values[action_slots.start + lo - base..action_slots.end + lo - base];
+                    // Regrets are measured against the strategy before the floor;
+                    // the floor only scales them, by one factor per row.
+                    let mut matched = [0.0; 4];
+                    let matched = &mut matched[..vals.len()];
+                    match_regret(&regret[action_slots.clone()], matched);
                     let mut value = 0.0;
-                    for (probability, action_value) in sigma[action_slots.clone()].iter().zip(vals)
-                    {
+                    for (probability, action_value) in matched.iter().zip(vals) {
                         value += probability * action_value;
                     }
                     for (regret_entry, action_value) in
