@@ -152,10 +152,11 @@ before that floor (#305). The floor is a tenth of one of the policy's 1,000
 units, so rounding drops almost all of it from the policy, and the certificate
 measures the rounded policy as before.
 
-Without it, a play with zero probability has zero reach. Replies to it then get
-no further regret updates, since a decision learns from deals weighted by the
-opponent's earlier choices, and the player's own decisions behind it get no
-further average weight, since the average is weighted by those choices. With
+Without it, a play can reach zero probability. A decision behind it then gets
+no further regret updates if every opponent hand that could lead there gives
+that play zero, since a decision learns from deals weighted by the opponent's
+earlier choices. The player's own later decisions get no further average
+weight, since the average is weighted by the player's own choices. With
 the floor both continue, but with far less weight than before the play was
 dropped, so what was gathered earlier can still dominate: expect a partial
 gain. The table shows the measured effect on replies to the opponent's
