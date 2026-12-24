@@ -1175,9 +1175,10 @@ split there as the solver's advice. The solve plays every
 action with at least `MIN_PROBABILITY` (0.0001) so that those rows keep
 gathering weight; regret matching runs on the strategy before the floor, and
 the walk skips no zero-probability branch. Policies published before solver
-version 3 lack the floor. An effect of the floor shows only after plays a
-policy never makes, so judge it there as well as by exposure, and compare
-both solvers from the same baseline player. A reached decision's payoffs can all be
+version 3 lack the floor. The floor moves ordinary decisions slightly too,
+but what it is for shows after plays a policy never makes, which exposure
+barely measures, so evaluate those separately, from the same baseline player
+for both solvers. A reached decision's payoffs can all be
 zero, so record reach separately from payoff. Measure the largest real value
 before fixing a stored number's width, and stop rather than clamp above it: a
 draft that capped costs at one byte's 2.54 points hid 5% of them. Keep `native/cfr/src/values.rs`

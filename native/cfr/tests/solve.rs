@@ -110,7 +110,8 @@ fn every_decision_keeps_learning_behind_plays_its_player_stops_making() {
     let menus = &small_game.menus;
     let before = solve(&small_game, 2, 40);
     let after = solve(&small_game, 2, 41);
-    let mut abandoned = 0;
+    let policy = after.rounded(&small_game.game());
+    let (mut abandoned, mut decided) = (0, 0);
     for i in 0..menus.len() {
         let off = menus.offset[i] as usize;
         let slots = off..off + usize::from(menus.width[i]);
@@ -130,8 +131,16 @@ fn every_decision_keeps_learning_behind_plays_its_player_stops_making() {
         abandoned += 1;
         let total = |solver: &Solver| solver.average[slots.clone()].iter().sum::<f64>();
         assert!(total(&after) > total(&before), "menu {i}");
+        if policy[parent + usize::from(menus.parent_action[i])] == 0 {
+            decided += usize::from(policy[slots].iter().any(|&units| units >= 900));
+        }
     }
     assert!(abandoned > 0, "the solve must abandon some plays");
+    // The learned preference must reach the policy, not only the average.
+    assert!(
+        decided > 0,
+        "no answer to a play the policy never makes is decided"
+    );
 }
 
 /// Regret matching runs on the strategy before the floor, so a row whose regret
@@ -394,8 +403,8 @@ fn assert_same_files(first_dir: &Path, second_dir: &Path, names: &[&str]) {
 #[test]
 #[ignore = "slow (13-45 s), not broken: CI always runs it; locally run cargo test --release -- --include-ignored"]
 fn a_paused_and_resumed_solve_matches_an_uninterrupted_one() {
-    // This game first meets the 0.001 target between iterations 64 and 128,
-    // so an uninterrupted run converges at the scheduled 128. A driver that
+    // This game first meets the 0.001 target between the scheduled
+    // iterations 32 and 128, so an uninterrupted run converges at 128. A driver that
     // certified whenever it paused would stop at an earlier, unscheduled
     // iteration with a different policy.
     let small_game = small();

@@ -155,10 +155,22 @@ where the opponent can be punished (#305). The floor is a tenth of one of the
 policy's 1,000 units, so rounding drops almost all of it from the policy, and
 the certificate measures the rounded policy as before.
 
-Measured on 2026-12-23 on small games, 40 hands a seat (three games) and 120
-(one), with the inputs described below. "Left on the table" is what the policy
-gives up per position after an opponent's play it never expects, against a
-player who picks a random card 10% of the time.
+The floor helps in two places: rows after a player's own abandoned play, which
+the averaging left empty, and, through them, the policy's answers after the
+opponent's unexpected plays. The table measures the second.
+
+Measured on 2026-12-23 with a harness that is not in this repository. A small
+game keeps some hands per seat, drawn from the prior without replacement in
+proportion to their weight (SplitMix64 seeds 1, 2 and 3 for 40 hands, 4 for
+120), with every deal between them at its prior weight. Both solvers are
+judged against the same baseline, the previous solver's policy. The player
+picks a random card with probability 0.1 and otherwise follows the baseline,
+using the last iteration's strategy after the player's own plays the baseline
+never makes. "Left on the table" counts the judged policy's positions that the
+baseline opponent never leads to: the value of the best card minus that of the
+policy's row, assuming best play afterwards, weighted by how often the player
+and the judged policy's own plays reach the position, over both seats. The
+prior was regenerated locally, not the published bundle's.
 
 | 128 iterations | Before | With the floor |
 | --- | --- | --- |
@@ -167,9 +179,7 @@ player who picks a random card 10% of the time.
 
 In the one game run to 512 iterations these were 0.251 to 0.099 and 0.0002 to
 0.0003. Small games have far fewer opponent hands than the full game, so use
-these to compare the two solvers, not to predict full-size figures. The
-opponent hands were drawn from a locally regenerated prior, not the published
-bundle's.
+these to compare the two solvers, not to predict full-size figures.
 
 A published policy keeps its old rows until the whole chain is run again:
 solve, bundle, input pins, play-table measurement, release, then the policy
