@@ -28,10 +28,10 @@ use std::path::Path;
 
 /// The least probability each legal action is played with while solving.
 ///
-/// The average is weighted by the player's own reach, so once a player stops
-/// making a play, the answers after it get no further weight and the stored
-/// rows stay at or near an even split, although the opponent can be punished
-/// there. With this floor every row keeps gathering weight. Each row plays
+/// Without it, once a player stops making a play the replies to it stop
+/// learning, since a decision learns from deals weighted by the opponent's
+/// earlier choices, and that player's own later decisions stop gathering
+/// average weight. Each row plays
 /// `x = MIN_PROBABILITY + (1 - width * MIN_PROBABILITY) * y`, and regret
 /// matching runs on `y` (Farina, Kroer and Sandholm, 2017). The floor is a
 /// tenth of one `POLICY_UNITS` unit, so rounding drops almost all of it from

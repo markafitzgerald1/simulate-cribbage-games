@@ -148,28 +148,25 @@ The solve driver's behavior:
 
 While solving, every legal action is played with at least 0.0001
 (`MIN_PROBABILITY` in `solve.rs`), and regret matching runs on the strategy
-before that floor. The average strategy is weighted by the player's own
-earlier choices, so without the floor the answers after a play the player
-stops making gather little or no weight and stay mostly even splits, even
-where the opponent can be punished (#305). The floor is a tenth of one of the
-policy's 1,000 units, so rounding drops almost all of it from the policy, and
-the certificate measures the rounded policy as before.
+before that floor (#305). The floor is a tenth of one of the policy's 1,000
+units, so rounding drops almost all of it from the policy, and the certificate
+measures the rounded policy as before.
 
-The floor helps in two places: rows after a player's own abandoned play, which
-the averaging gave little or no weight, and, through them, the policy's answers
-after the opponent's unexpected plays. The table measures the second.
+It matters in two places, which work differently:
 
-The gain is partial. A row's weight is the sum over iterations of the iteration
-number times the product of the player's earlier own probabilities. When one of
-those is at the floor and the rest are 1, T iterations of the floor add at most
-about 0.0001 x T^2 / 2: 0.8 at 128 iterations and 13 at 512. Playing it fully
-for the first t iterations added about t^2 / 2, so unless the play was dropped
-within the first few iterations, those early answers still outweigh the later
-ones. Two plays at the floor add another factor of 0.0001, so such a row can
-stay close to whatever it gathered early, an even split included.
-Before publishing a full-size
-policy, count its near-even rows behind one and behind two of the player's own
-zero-count plays.
+- **Replies to the opponent's unexpected play.** A decision learns from the
+  deals weighted by the opponent's earlier choices. Once the opponent stops
+  making a play, the regrets of the replies to it stop changing. With the
+  floor the opponent still makes it, and regret matching ignores how small the
+  weight is, so those replies keep learning. These are the decisions a policy
+  meets when the other side errs.
+- **Decisions behind a player's own abandoned play.** The average is weighted
+  by the player's own earlier choices, so these stopped gathering weight. The
+  floor adds only a little: after T iterations about 0.0001 x T^2 / 2 behind
+  one floored play, against about t^2 / 2 from playing it fully for the first
+  t iterations, so their stored rows often still reflect early iterations or
+  an even split. A player following the policy does not reach them; a reader
+  of the counts can, and should show the values there instead.
 
 Measured on 2026-12-23 with a harness that is not in this repository. A small
 game keeps some hands per seat, drawn from the prior without replacement in
