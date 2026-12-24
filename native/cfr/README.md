@@ -144,6 +144,43 @@ The solve driver's behavior:
   digests and the inputs' identity: the prior plus the menu and tree
   digests. Files are flushed to disk before each rename.
 
+## Minimum probability
+
+While solving, every legal action is played with at least 0.0001
+(`MIN_PROBABILITY` in `solve.rs`), and regret matching runs on the strategy
+before that floor. The average strategy is weighted by the player's own
+earlier choices, so without the floor the answers after a play the player
+stops making gather little or no weight and stay mostly even splits, even
+where the opponent can be punished (#305). The floor is a tenth of one of the
+policy's 1,000 units, so rounding drops almost all of it from the policy, and
+the certificate measures the rounded policy as before.
+
+Measured on 2026-12-23 on small games, 40 hands a seat (three games) and 120
+(one), with the inputs described below. "Left on the table" is what the policy
+gives up per position after an opponent's play it never expects, against a
+player who picks a random card 10% of the time.
+
+| 128 iterations | Before | With the floor |
+| --- | --- | --- |
+| Left on the table, points | 0.21 to 0.26 | 0.055 to 0.072 |
+| Exposure, points | 0.0011 to 0.0019 | 0.0010 to 0.0014 |
+
+In the one game run to 512 iterations these were 0.251 to 0.099 and 0.0002 to
+0.0003. Small games have far fewer opponent hands than the full game, so use
+these to compare the two solvers, not to predict full-size figures. The
+opponent hands were drawn from a locally regenerated prior, not the published
+bundle's.
+
+A published policy keeps its old rows until the whole chain is run again:
+solve, bundle, input pins, play-table measurement, release, then the policy
+shards. Each dispatch and publication needs the maintainer's approval. The
+last solve job under version 2 took 50 minutes; the floor makes the walk visit
+every branch, and small games took 1.1 to 1.5 times the processor time, so
+expect about one to one and a half hours, within the first job's budget. The
+full-size solve has not been run with the floor, so its convergence iteration,
+memory and exposure are unmeasured, as is the loss after never-made plays on
+the full game. A checkpoint from version 2 is refused.
+
 ## Parallelism without changing bytes
 
 Every floating-point accumulator receives its terms in the serial order,
