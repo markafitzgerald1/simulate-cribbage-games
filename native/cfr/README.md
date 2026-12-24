@@ -156,8 +156,18 @@ policy's 1,000 units, so rounding drops almost all of it from the policy, and
 the certificate measures the rounded policy as before.
 
 The floor helps in two places: rows after a player's own abandoned play, which
-the averaging left empty, and, through them, the policy's answers after the
-opponent's unexpected plays. The table measures the second.
+the averaging gave little or no weight, and, through them, the policy's answers
+after the opponent's unexpected plays. The table measures the second.
+
+The gain is partial. After T iterations the floor has added about
+0.0001 x T^2 / 2 of weight behind one abandoned play, 0.8 at 128 iterations and
+13 at 512, while playing it fully for the first t iterations added about
+t^2 / 2. Unless the play was dropped within the first few iterations, those
+early answers still outweigh the later ones. Behind two abandoned plays in a
+row the floor adds about 0.0001 as much again, so those rows stay close to
+their early-iteration or even-split answers. Before publishing a full-size
+policy, count its near-even rows behind one and behind two of the player's own
+zero-count plays.
 
 Measured on 2026-12-23 with a harness that is not in this repository. A small
 game keeps some hands per seat, drawn from the prior without replacement in
@@ -166,10 +176,14 @@ proportion to their weight (SplitMix64 seeds 1, 2 and 3 for 40 hands, 4 for
 judged against the same baseline, the previous solver's policy. The player
 picks a random card with probability 0.1 and otherwise follows the baseline,
 using the last iteration's strategy after the player's own plays the baseline
-never makes. "Left on the table" counts the judged policy's positions that the
-baseline opponent never leads to: the value of the best card minus that of the
-policy's row, assuming best play afterwards, weighted by how often the player
-and the judged policy's own plays reach the position, over both seats. The
+never makes. "Left on the table" is an average over the judged policy's
+positions that the baseline opponent, before any random card, leads to with
+probability zero. At each it is the value of the best card minus that of the
+policy's row, each card valued with the judged side best-responding afterwards
+to that same player, whose strategy is fixed. The average weights a position
+by the deals and player's cards that reach it times the judged policy's own
+earlier choices, over both seats, and divides by the total of those weights, so
+each policy is averaged over the positions it visits itself. The
 prior was regenerated locally, not the published bundle's.
 
 | 128 iterations | Before | With the floor |
@@ -183,7 +197,9 @@ these to compare the two solvers, not to predict full-size figures.
 
 A published policy keeps its old rows until the whole chain is run again:
 solve, bundle, input pins, play-table measurement, release, then the policy
-shards. Each dispatch and publication needs the maintainer's approval. The
+shards. That publication also updates what the
+[shard contract](../../docs/policy-shards.md) says of the published bundle and
+its sizes and costs. Each dispatch and publication needs the maintainer's approval. The
 last solve job under version 2 took 50 minutes; the floor makes the walk visit
 every branch, and small games took 1.1 to 1.5 times the processor time, so
 expect about one to one and a half hours, within the first job's budget. The
