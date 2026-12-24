@@ -152,21 +152,14 @@ before that floor (#305). The floor is a tenth of one of the policy's 1,000
 units, so rounding drops almost all of it from the policy, and the certificate
 measures the rounded policy as before.
 
-It matters in two places, which work differently:
-
-- **Replies to the opponent's unexpected play.** A decision learns from the
-  deals weighted by the opponent's earlier choices. Once the opponent stops
-  making a play, the regrets of the replies to it stop changing. With the
-  floor the opponent still makes it, and regret matching ignores how small the
-  weight is, so those replies keep learning. These are the decisions a policy
-  meets when the other side errs.
-- **Decisions behind a player's own abandoned play.** The average is weighted
-  by the player's own earlier choices, so these stopped gathering weight. The
-  floor adds only a little: after T iterations about 0.0001 x T^2 / 2 behind
-  one floored play, against about t^2 / 2 from playing it fully for the first
-  t iterations, so their stored rows often still reflect early iterations or
-  an even split. A player following the policy does not reach them; a reader
-  of the counts can, and should show the values there instead.
+Without it, a play with zero probability has zero reach. Replies to it then get
+no further regret updates, since a decision learns from deals weighted by the
+opponent's earlier choices, and the player's own decisions behind it get no
+further average weight, since the average is weighted by those choices. With
+the floor both continue, but with far less weight than before the play was
+dropped, so what was gathered earlier can still dominate: expect a partial
+gain. The table shows the measured effect on replies to the opponent's
+unexpected play; how much comes from which of the two has not been separated.
 
 Measured on 2026-12-23 with a harness that is not in this repository. A small
 game keeps some hands per seat, drawn from the prior without replacement in

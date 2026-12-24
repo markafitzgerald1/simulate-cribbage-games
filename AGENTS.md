@@ -1173,10 +1173,10 @@ never makes the rows are mostly even splits, and following them would charge
 that card for coin-flip play later. For the same reason never read an even
 split there as the solver's advice. The solve plays every
 action with at least `MIN_PROBABILITY` (0.0001), with regret matching on the
-strategy before the floor, so the walk skips no zero-probability branch. Keep
-apart the two things it does: replies to an opponent's abandoned play keep
-learning, because opponent reach stays positive, while decisions behind the
-player's own abandoned play gain only a little average weight. Policies
+strategy before the floor, so the walk skips no zero-probability branch. It keeps
+both regret updates for the opponent's replies and the player's own average
+weight going behind a dropped play, but with little weight, so earlier values
+can still dominate. Policies
 published before solver version 3 lack the floor. The floor moves ordinary decisions slightly too,
 but what it is for shows after plays a policy never makes, which exposure
 barely measures, so evaluate those separately, from the same baseline player

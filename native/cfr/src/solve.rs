@@ -28,10 +28,9 @@ use std::path::Path;
 
 /// The least probability each legal action is played with while solving.
 ///
-/// Without it, once a player stops making a play the replies to it stop
-/// learning, since a decision learns from deals weighted by the opponent's
-/// earlier choices, and that player's own later decisions stop gathering
-/// average weight. Each row plays
+/// Without it, a play with zero probability gives the decisions behind it no
+/// further regret updates (the opponent's replies) or average weight (the
+/// player's own later choices). Each row plays
 /// `x = MIN_PROBABILITY + (1 - width * MIN_PROBABILITY) * y`, and regret
 /// matching runs on `y` (Farina, Kroer and Sandholm, 2017). The floor is a
 /// tenth of one `POLICY_UNITS` unit, so rounding drops almost all of it from
