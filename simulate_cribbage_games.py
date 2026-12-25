@@ -33,6 +33,7 @@ import shelve
 from runstats import Statistics  # type: ignore
 from diskcache import Cache  # type: ignore
 
+
 MAX_CARD_COUNTING_VALUE = 10
 
 
@@ -2069,7 +2070,7 @@ def simulate_games(
 
             first_pone_game_points: GamePoints
             first_dealer_game_points: GamePoints
-            first_pone_game_points, first_dealer_game_points = game_points(
+            (first_pone_game_points, first_dealer_game_points) = game_points(
                 final_first_pone_score, final_first_dealer_score
             )
 

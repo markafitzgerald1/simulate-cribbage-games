@@ -3,12 +3,12 @@
 import contextlib
 import io
 import itertools
-import random
 import sys
 import threading
 import time
 import unittest
 from typing import Any, List, cast
+from unittest.mock import patch
 
 import simulate_cribbage_games as sim
 
@@ -117,8 +117,15 @@ class TestRedrawKeepsThePostInitialPlay(unittest.TestCase):
     def test_each_possible_play_is_simulated_as_often_as_asked(self) -> None:
         dealt = sim.parse_cards("KS,QS,AH,9C")
         statistics: Any = {}
-        random.seed(3)
-        with contextlib.redirect_stdout(io.StringIO()):
+        simulate_game = sim.simulate_game
+        calls = itertools.count()
+
+        def reject_every_other_deal(*args):
+            return simulate_game(*args) if next(calls) % 2 else None
+
+        with contextlib.redirect_stdout(io.StringIO()), patch.object(
+            sim, "simulate_game", reject_every_other_deal
+        ):
             sim.simulate_games(
                 2,
                 2,
@@ -128,7 +135,8 @@ class TestRedrawKeepsThePostInitialPlay(unittest.TestCase):
                 list(dealt),
                 [],
                 list(dealt),
-                [],
+                # Named in full, so only the patched rejections redraw.
+                sim.parse_cards("2C,TD,JD,KC"),
                 None,
                 [*sim.parse_cards("KS,2C,QS"), sim.Go()],
                 statistics,
