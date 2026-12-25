@@ -1,0 +1,116 @@
+"""A replayed "Go" must come from a hand that has no playable card."""
+
+import contextlib
+import io
+import itertools
+import sys
+import threading
+import time
+import unittest
+from typing import Any, List, cast
+
+import simulate_cribbage_games as sim
+
+# Pone leads a king, dealer a king, pone a queen: the count is 30.
+HISTORY: List[sim.PlayAction] = [*sim.parse_cards("KS,KD,QS"), sim.Go()]
+# Neither call reads the tally shelf or shares statistics between processes.
+NO_STORE = cast(Any, {})
+PONE_KEPT = sim.parse_cards("KS,QS,AH,AC")
+
+
+def _simulate(dealer_kept: str):
+    fixed = PONE_KEPT + sim.parse_cards(dealer_kept)
+    starter = sim.Card.from_string("2H")
+    with contextlib.redirect_stdout(io.StringIO()):
+        return sim.simulate_game(
+            [],
+            [],
+            [card for card in sim.DECK_LIST if card not in fixed + [starter]],
+            list(PONE_KEPT),
+            sim.parse_cards(dealer_kept),
+            starter,
+            1,
+            sim.DEFAULT_SELECT_PONE_KEPT_CARDS,
+            None,
+            False,
+            sim.DEFAULT_SELECT_DEALER_KEPT_CARDS,
+            None,
+            False,
+            sim.DEFAULT_SELECT_PLAY,
+            None,
+            sim.DEFAULT_SELECT_PLAY,
+            None,
+            None,
+            None,
+            False,
+            False,
+            False,
+            NO_STORE,
+            True,
+            True,
+            itertools.cycle(()),
+            itertools.cycle(()),
+            set(),
+            sim.Points(0),
+            sim.Points(0),
+            None,
+            list(HISTORY),
+            True,
+        )
+
+
+class TestReplayedGo(unittest.TestCase):
+    def test_deal_that_could_have_played_is_rejected(self) -> None:
+        self.assertIsNone(_simulate("KD,AD,7C,8C"))
+
+    def test_deal_that_could_not_play_is_accepted(self) -> None:
+        self.assertIsNotNone(_simulate("KD,5D,7C,8C"))
+
+    def test_history_no_deal_can_fit_stops_with_an_error(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(ValueError, "Go"):
+                sim.simulate_games(
+                    1,
+                    1,
+                    1,
+                    sim.Points(0),
+                    sim.Points(0),
+                    [],
+                    [],
+                    list(PONE_KEPT),
+                    sim.parse_cards("KD,AD,7C,8C"),
+                    sim.Card.from_string("2H"),
+                    list(HISTORY),
+                    NO_STORE,
+                    threading.Lock(),
+                    sim.DEFAULT_SELECT_PONE_KEPT_CARDS,
+                    None,
+                    False,
+                    sim.DEFAULT_SELECT_DEALER_KEPT_CARDS,
+                    None,
+                    False,
+                    sim.DEFAULT_SELECT_PLAY,
+                    None,
+                    sim.DEFAULT_SELECT_PLAY,
+                    None,
+                    None,
+                    None,
+                    False,
+                    False,
+                    False,
+                    False,
+                    NO_STORE,
+                    True,
+                    True,
+                    True,
+                    True,
+                    sys.maxsize,
+                    False,
+                    95,
+                    time.time_ns(),
+                    False,
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()

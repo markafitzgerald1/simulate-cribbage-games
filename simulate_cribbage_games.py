@@ -686,7 +686,8 @@ def simulate_game(
     post_initial_play: Optional[Card],
     initial_play_actions: List[PlayAction],
     hide_play_actions: bool,
-) -> GameSimulationResult:
+) -> Optional[GameSimulationResult]:
+    """Play one game; None if the deal cannot have said a replayed "Go"."""
     assert (
         len(set(first_pone_dealt_cards + first_pone_kept_cards)) <= DEALT_CARDS_LEN
     ), (
@@ -1359,6 +1360,10 @@ def simulate_game(
                     remaining_post_initial_play = None
                 elif is_first_simulation_hand and remaining_initial_play_actions:
                     player_to_play_play = remaining_initial_play_actions.pop(0)
+                    if str(player_to_play_play) == Go.STR and any(
+                        isinstance(action, Card) for action in legal_play_actions
+                    ):
+                        return None
                 elif (
                     len(legal_play_actions) == 1
                     and select_play  # pylint: disable=comparison-with-callable
@@ -1971,6 +1976,7 @@ def simulate_games(
         )
         dropped_initial_plays = set()
         post_initial_player = len(initial_play_actions) % 2
+        contradicted_go_deals = 0
         for game in range(process_game_count):
             post_initial_play: Optional[Card] = None
             game_simulation_result: Optional[GameSimulationResult] = None
@@ -2032,6 +2038,14 @@ def simulate_games(
                     initial_play_actions,
                     hide_play_actions,
                 )
+                if game_simulation_result is None:
+                    contradicted_go_deals += 1
+                    if contradicted_go_deals == 10_000:
+                        raise ValueError(
+                            f"{contradicted_go_deals} deals in a row could have"
+                            ' played where the initial play actions say "Go"'
+                        )
+            contradicted_go_deals = 0
 
             first_pone_total_points = Points(
                 game_simulation_result.score.first_pone_play
