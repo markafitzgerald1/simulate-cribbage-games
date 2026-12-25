@@ -14,7 +14,7 @@ PONE_DEALT = sim.parse_cards("KS,5S,AH,4H,7C,8C")
 
 
 class TestLaterHandsUseTheWholeDeck(unittest.TestCase):
-    def test_second_hand_is_dealt_and_cut_from_the_whole_deck(self) -> None:
+    def test_every_later_hand_is_dealt_and_cut_from_the_whole_deck(self) -> None:
         starter = sim.Card.from_string("2H")
         fixed = PONE_DEALT + [starter]
         draws: List[Tuple[int, int]] = []
@@ -33,7 +33,7 @@ class TestLaterHandsUseTheWholeDeck(unittest.TestCase):
                     [],
                     [],
                     starter,
-                    2,
+                    3,
                     sim.DEFAULT_SELECT_PONE_KEPT_CARDS,
                     None,
                     False,
@@ -62,8 +62,8 @@ class TestLaterHandsUseTheWholeDeck(unittest.TestCase):
                     True,
                 )
 
-        # Hand 1 deals the unspecified six; hand 2 deals twelve and cuts.
-        self.assertEqual(draws, [(45, 6), (52, 12), (40, 1)])
+        # Hand 1 deals the unspecified six; each later hand deals twelve and cuts.
+        self.assertEqual(draws, [(45, 6), (52, 12), (40, 1), (52, 12), (40, 1)])
 
 
 if __name__ == "__main__":
