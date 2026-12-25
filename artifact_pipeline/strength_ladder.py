@@ -4,7 +4,10 @@ Rungs differ only in pegging: random, the legacy heuristic, and a CFR+
 six-layer policy loaded from a verified bundle. Every rung shares one
 discard rule, either the frozen rank-only discard population bound into
 that bundle's manifest or uniformly random keeps, so a rung's edge over the
-one below it measures pegging alone. The table counts the CFR policy's
+one below it measures pegging alone. A --table-player instead discards as
+the cribbage-trainer app advises from a crib and a play table, with any of
+the three pegging policies; the report records each table's SHA-256. The
+table counts the CFR policy's
 calls by what it did: heuristic fallbacks (no stored menu), off-support
 calls (zero opponent reach under its saved policy and prior; it still
 samples its stored row), and all calls including forced ones. Results go to
@@ -32,6 +35,7 @@ import os
 from pathlib import Path
 import platform
 import random
+import re
 import secrets
 from stat import S_ISDIR
 from typing import Any, Mapping, Sequence
@@ -52,6 +56,11 @@ from artifact_pipeline.ladder_game import (
 from artifact_pipeline.ladder_match import MatchAccumulator, run_ladder
 from artifact_pipeline.pegging import LegacyHeuristicPolicy, PeggingPolicy
 from artifact_pipeline.six_layer_policy import SixLayerPolicy, parse_manifest
+from artifact_pipeline.table_discards import (
+    TableDiscardRule,
+    load_crib_table,
+    load_play_table,
+)
 
 SCHEMA = "cribbage-strength-ladder.v1"
 RUNGS = ("random", "heuristic", "cfr")
@@ -80,10 +89,28 @@ class RankDiscardRule:  # pylint: disable=too-few-public-methods
 
 
 def _validate(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    tables = {player[0]: player for player in args.table_player}
+    known = set(RUNGS) | set(tables)
+    if len(tables) != len(args.table_player) or set(tables) & set(RUNGS):
+        parser.error(f"--table-player names must be distinct and not in {RUNGS}")
+    if any(player[1] not in RUNGS for player in args.table_player):
+        parser.error(f"--table-player pegging must be one of {RUNGS}")
+    missing = [
+        path
+        for player in args.table_player
+        for path in player[2:]
+        if path != "none" and not Path(path).is_file()
+    ]
+    if missing:
+        parser.error(f"--table-player files not found: {', '.join(missing)}")
     names = args.rungs
-    if len(names) < 2 or len(set(names)) != len(names) or set(names) - set(RUNGS):
-        parser.error(f"--rungs needs two or more distinct names from {RUNGS}")
-    needs_bundle = args.discards == "bundle" or "cfr" in names
+    if len(names) < 2 or len(set(names)) != len(names) or set(names) - known:
+        parser.error(f"--rungs needs two or more distinct names from {sorted(known)}")
+    pegging = {tables[name][1] if name in tables else name for name in names}
+    uses_bundle_discards = bool(set(names) & set(RUNGS))
+    needs_bundle = (
+        args.discards == "bundle" and uses_bundle_discards
+    ) or "cfr" in pegging
     if needs_bundle != bool(args.policy_manifest):
         parser.error(
             "--policy-manifest is needed for bundle discards or the cfr rung, "
@@ -94,20 +121,30 @@ def _validate(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
     if args.workers > 1 and "fork" not in multiprocessing.get_all_start_methods():
         parser.error("--workers above 1 needs the fork start method")
     if args.output:
-        if os.open not in os.supports_dir_fd:
-            parser.error("--output needs directory descriptor support")
-        try:
-            args.output = args.output.resolve()
-            directory = args.output.parent.stat(follow_symlinks=False)
-        except OSError as error:
-            parser.error(f"--output directory cannot be accessed: {error.filename}")
-        if not S_ISDIR(directory.st_mode):
-            parser.error(f"--output directory is not a directory: {args.output.parent}")
-        if args.output.is_dir():
-            parser.error(f"--output must name a file: {args.output} is a directory")
-        args.output_directory_stat = directory
-        if args.policy_manifest and _aliases_bundle(args.output, args.policy_manifest):
-            parser.error("--output must not be, or link to, a file of the bundle")
+        _validate_output(parser, args)
+
+
+def _validate_output(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if os.open not in os.supports_dir_fd:
+        parser.error("--output needs directory descriptor support")
+    try:
+        args.output = args.output.resolve()
+        directory = args.output.parent.stat(follow_symlinks=False)
+    except OSError as error:
+        parser.error(f"--output directory cannot be accessed: {error.filename}")
+    if not S_ISDIR(directory.st_mode):
+        parser.error(f"--output directory is not a directory: {args.output.parent}")
+    if args.output.is_dir():
+        parser.error(f"--output must name a file: {args.output} is a directory")
+    args.output_directory_stat = directory
+    if args.policy_manifest and _aliases_bundle(args.output, args.policy_manifest):
+        parser.error("--output must not be, or link to, a file of the bundle")
+    if args.output.exists() and any(
+        path != "none" and args.output.samefile(path)
+        for player in args.table_player
+        for path in player[2:]
+    ):
+        parser.error("--output must not be a table file")
 
 
 def _aliases_bundle(output: Path, manifest: Path) -> bool:
@@ -133,7 +170,15 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--policy-manifest-sha256", help="refuse a manifest with other bytes"
     )
     parser.add_argument("--discards", choices=("bundle", "random"), default="bundle")
-    parser.add_argument("--rungs", default=",".join(RUNGS))
+    parser.add_argument("--rungs")
+    parser.add_argument(
+        "--table-player",
+        nargs=4,
+        action="append",
+        default=[],
+        metavar=("NAME", "PEGGING", "CRIB", "PLAY"),
+        help="a player discarding by the app's tables; CRIB or PLAY may be none",
+    )
     parser.add_argument("--pairs", type=int, default=1000)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--workers", type=int, default=1)
@@ -141,7 +186,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--cross-table", action="store_true")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
-    args.rungs = [name.strip() for name in args.rungs.split(",")]
+    args.rungs = (
+        [name.strip() for name in args.rungs.split(",")]
+        if args.rungs is not None
+        else [*RUNGS, *(player[0] for player in args.table_player)]
+    )
     if args.policy_manifest:
         # Load components, discards and the output guard from one directory,
         # even when the manifest path is a symbolic link.
@@ -159,7 +208,7 @@ def _load_bundle(
         raise ValueError(f"Policy manifest SHA-256 is {digest}, not the one given")
     provenance["policy_manifest_sha256"] = digest
     policy = None
-    if "cfr" in args.rungs:
+    if needs_policy(args):
         policy = stack.enter_context(
             SixLayerPolicy(
                 args.policy_manifest,
@@ -172,6 +221,34 @@ def _load_bundle(
     else:
         manifest = parse_manifest(manifest_bytes)
     return policy, manifest
+
+
+def needs_policy(args: argparse.Namespace) -> bool:
+    """Return whether any chosen rung pegs with the CFR policy."""
+    tables = {player[0]: player[1] for player in args.table_player}
+    return any(tables.get(name, name) == "cfr" for name in args.rungs)
+
+
+def _load_table(path: str, provenance: dict[str, str], label: str) -> Any:
+    if path == "none":
+        return None
+    data = Path(path).read_bytes()
+    provenance[f"{label}_sha256"] = hashlib.sha256(data).hexdigest()
+    table = json.loads(data)
+    if not isinstance(table, dict):
+        raise ValueError(f"{label} table is not a JSON object: {path}")
+    return table
+
+
+def _table_rule(player: Sequence[str], provenance: dict[str, Any]) -> DiscardRule:
+    record = {"pegging": player[1]}
+    provenance.setdefault("table_players", {})[player[0]] = record
+    crib = _load_table(player[2], record, "crib")
+    play = _load_table(player[3], record, "play")
+    return TableDiscardRule(
+        None if crib is None else load_crib_table(crib),
+        None if play is None else load_play_table(play),
+    )
 
 
 def _aliases_component(output: Path, root: Path, manifest: Mapping[str, Any]) -> bool:
@@ -215,7 +292,7 @@ def build_players(
         ):
             raise ValueError("--output must not link to a file of the bundle")
     discard_rule: DiscardRule = RandomDiscardRule()
-    if args.discards == "bundle":
+    if args.discards == "bundle" and set(args.rungs) & set(RUNGS):
         population = manifest["discard_population"]
         discard_rule = RankDiscardRule(
             load_fixed_discards(args.policy_manifest.parent, population)
@@ -227,15 +304,23 @@ def build_players(
     }
     if policy is not None:
         pegging["cfr"] = (policy, "CFR+ six-layer policy from the bundle")
-    players = [
-        LadderPlayer(
-            name,
-            discard_rule,
-            pegging[name][0],
-            f"{args.discards} discards, {pegging[name][1]}",
+    tables = {player[0]: player for player in args.table_player}
+    players = []
+    for name in args.rungs:
+        if name in tables:
+            rule = _table_rule(tables[name], provenance)
+            style = tables[name][1]
+            discards = "app-table"
+        else:
+            rule, style, discards = discard_rule, name, args.discards
+        players.append(
+            LadderPlayer(
+                name,
+                rule,
+                pegging[style][0],
+                f"{discards} discards, {pegging[style][1]}",
+            )
         )
-        for name in args.rungs
-    ]
     return players, provenance
 
 
@@ -282,13 +367,32 @@ def _decisions(match: Mapping[str, Any]) -> str:
     )
 
 
+def _markdown_name(name: str, *, table_cell: bool = False) -> str:
+    name = " ".join(name.splitlines())
+    if re.search(r":[a-zA-Z0-9_+-]+:", name):
+        # A bare link can absorb a code span around just the shortcode.
+        fence = "`" * (max(map(len, re.findall(r"`+", name)), default=0) + 1)
+        if table_cell:
+            name = name.replace("|", r"\|")
+        return f"{fence} {name} {fence}"
+    return re.sub(r"([\\`*_\[\]<>|~&])", r"\\\1", name)
+
+
 def format_summary(report: Mapping[str, Any]) -> str:
     """Return a Markdown table of each higher rung against each lower one."""
     names = [rung["name"] for rung in report["rungs"]]
     by_pair = {(m["player"], m["opponent"]): m for m in report["matches"]}
+    tables = list(report["provenance"].get("table_players", {}))
+    discards = (
+        [f"app-table discards for {', '.join(map(_markdown_name, tables))}"]
+        if tables
+        else []
+    )
+    if set(names) - set(tables):
+        discards.insert(0, f"{report['provenance']['discards']} discards")
     lines = [
         f"{report['pairs_per_match']:,} deal pairs per match, seed {report['seed']}, "
-        f"{report['provenance']['discards']} discards. Win rate and Elo are for the "
+        f"{'; '.join(discards)}. Win rate and Elo are for the "
         "upper rung; +/- is one standard error over deal pairs.",
         "",
         "| Rung vs lower | Win % | Elo | Won both / split / lost both "
@@ -302,8 +406,10 @@ def format_summary(report: Mapping[str, Any]) -> str:
                 continue
             win, outcomes = match["win_rate"], match["pair_outcomes"]
             margin = match["point_margin"]
+            upper = _markdown_name(names[high], table_cell=True)
+            lower = _markdown_name(names[low], table_cell=True)
             lines.append(
-                f"| {names[high]} vs {names[low]} "
+                f"| {upper} vs {lower} "
                 f"| {_plus_minus(win['mu'], win['se'], 100)} "
                 f"| {_plus_minus(match['elo'], match['elo_se'])} "
                 f"| {outcomes['both_won']:,} / {outcomes['split']:,} "

@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import random
+import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -20,6 +21,7 @@ from artifact_pipeline.ladder_match import run_ladder
 from artifact_pipeline.pegging import DEALER, PONE, LegacyHeuristicPolicy
 from artifact_pipeline.six_layer_policy import SixLayerPolicy
 from artifact_pipeline.strength_ladder import (
+    _markdown_name,
     SCHEMA,
     RankDiscardRule,
     _plus_minus,
@@ -28,7 +30,13 @@ from artifact_pipeline.strength_ladder import (
     main,
     parse_args,
 )
+from artifact_pipeline.table_discards import (
+    TableDiscardRule,
+    load_crib_table,
+    load_play_table,
+)
 from artifact_pipeline.test_fixed_policy_fixtures import make_bundle
+from artifact_pipeline.test_table_discards import crib_json, play_json
 
 RANDOM_ARGS = ["--discards", "random", "--rungs", "random,heuristic"]
 
@@ -183,6 +191,16 @@ def match_summary(player, opponent, win, outcomes, decisions):
         "point_margin": stat(4.0 if win > 0.5 else -4.0, 0.5),
         "policy_decisions": decisions,
     }
+
+
+class TestMarkdownName(unittest.TestCase):
+    def test_a_plain_name_escapes_the_table_separator(self):
+        self.assertEqual(_markdown_name("June|old", table_cell=True), r"June\|old")
+
+    def test_every_shortcode_spelling_becomes_a_code_span(self):
+        for name in (":+1:", ":smiley_cat:", ":e-mail:", ":100:", ":Smile:"):
+            with self.subTest(name=name):
+                self.assertEqual(_markdown_name(name), f"` {name} `")
 
 
 class TestFormatSummary(unittest.TestCase):
@@ -597,6 +615,218 @@ class TestMain(unittest.TestCase):
             )
         self.assertEqual(spy.call_args.args[2], 17)
         self.assertEqual(spy.call_args.kwargs["workers"], 2)
+
+
+class TestTablePlayers(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        self.crib = self.root / "crib.json"
+        self.play = self.root / "play.json"
+        self.crib.write_text(json.dumps(crib_json()), encoding="utf-8")
+        self.play.write_text(json.dumps(play_json()), encoding="utf-8")
+
+    def table_args(self, name, pegging, crib="none", play="none"):
+        return ["--table-player", name, pegging, str(crib), str(play)]
+
+    def test_rejects_bad_table_players(self):
+        app = self.table_args("app", "heuristic", self.crib)
+        random_app = ["--rungs", "app,heuristic", "--discards", "random"]
+        alias = self.root / "report.json"
+        os.link(self.crib, alias)
+        for argv, reason in (
+            ([*app, *app, *random_app], "names must be distinct"),
+            (
+                [*self.table_args("heuristic", "random"), *random_app[2:]],
+                "names must be distinct and not in",
+            ),
+            ([*self.table_args("app", "expert"), *random_app], "pegging must be"),
+            ([*app, "--rungs", "app,other"], "--rungs needs"),
+            ([*self.table_args("app", "cfr"), *random_app], "--policy-manifest"),
+            ([*app, "--rungs", "app,heuristic"], "--policy-manifest"),
+            (
+                [*app, *self.table_args("hand", "random"), "--rungs", "app,hand"]
+                + ["--policy-manifest", "policy.json"],
+                "--policy-manifest",
+            ),
+            ([*app, *random_app, "--output", str(self.crib)], "a table file"),
+            (
+                [*self.table_args("app", "heuristic", "none", self.play), *random_app]
+                + ["--output", str(self.play)],
+                "a table file",
+            ),
+            ([*app, *random_app, "--output", str(alias)], "a table file"),
+            (
+                [*app, *self.table_args("unused", "random", self.root / "no.json")]
+                + random_app,
+                "files not found: " + str(self.root / "no.json"),
+            ),
+            ([*app, "--rungs", "", "--discards", "random"], "--rungs needs"),
+        ):
+            self.assertTrue(reason in rejected(self, argv), (argv, reason))
+        args = parse_args(
+            [*app, *self.table_args("hand", "random"), "--rungs", "hand,app"]
+        )
+        self.assertEqual(args.rungs, ["hand", "app"])
+        with patch.object(Path, "exists", return_value=False):
+            parse_args(
+                [
+                    *app,
+                    "--rungs",
+                    "app,heuristic",
+                    "--discards",
+                    "random",
+                    "--output",
+                    str(self.crib),
+                ]
+            )
+
+    def test_a_cfr_player_left_out_of_the_rungs_loads_no_policy(self):
+        manifest = bundle_in(self.root / "bundle")
+        (manifest.parent / "probabilities.bin").unlink()
+        argv = [
+            *self.table_args("spare", "cfr"),
+            *self.table_args("app", "heuristic", "none", self.play),
+            *["--policy-manifest", str(manifest), "--rungs", "app,heuristic"],
+            *["--pairs", "1"],
+        ]
+        self.assertEqual(run_cli(argv)[0], 0)
+
+    def test_refuses_a_table_file_that_is_not_an_object(self):
+        self.play.write_text("null", encoding="utf-8")
+        argv = [
+            *self.table_args("app", "heuristic", "none", self.play),
+            *["--rungs", "app,heuristic", "--discards", "random", "--pairs", "1"],
+        ]
+        with self.assertRaisesRegex(ValueError, "play table is not a JSON object"):
+            main(argv)
+
+    def test_default_rungs_put_table_players_last(self):
+        manifest = bundle_in(self.root / "bundle")
+        args = parse_args(
+            [
+                "--policy-manifest",
+                str(manifest),
+                *self.table_args("app", "cfr", self.crib, self.play),
+            ]
+        )
+        self.assertEqual(args.rungs, ["random", "heuristic", "cfr", "app"])
+
+    def test_table_players_record_their_tables_and_pegging(self):
+        manifest = bundle_in(self.root / "bundle")
+        argv = [
+            "--policy-manifest",
+            str(manifest),
+            "--rungs",
+            "hand,heuristic,app",
+            *self.table_args("hand", "random"),
+            *self.table_args("app", "cfr", self.crib, self.play),
+        ]
+        with ExitStack() as stack:
+            players, provenance = build_players(parse_args(argv), stack)
+            self.assertEqual([p.name for p in players], ["hand", "heuristic", "app"])
+            hand, heuristic, app = players[0], players[1], players[2]
+            self.assertIsInstance(hand.discard_rule, TableDiscardRule)
+            self.assertIsInstance(app.discard_rule, TableDiscardRule)
+            self.assertIsInstance(heuristic.discard_rule, RankDiscardRule)
+            self.assertIsInstance(app.pegging_policy, SixLayerPolicy)
+            self.assertEqual(
+                hand.pegging_policy.__class__.__name__, "RandomPeggingPolicy"
+            )
+            self.assertTrue(app.description.startswith("app-table discards, CFR+"))
+        digest = {
+            path: hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in (self.crib, self.play)
+        }
+        self.assertEqual(
+            provenance["table_players"],
+            {
+                "hand": {"pegging": "random"},
+                "app": {
+                    "pegging": "cfr",
+                    "crib_sha256": digest[self.crib],
+                    "play_sha256": digest[self.play],
+                },
+            },
+        )
+        dealt = [(0, 2), (0, 3), (3, 2), (6, 1), (9, 0), (9, 1)]
+        both = TableDiscardRule(
+            load_crib_table(crib_json()), load_play_table(play_json())
+        )
+        for kept in (dealt[:4], dealt[2:]):
+            self.assertEqual(
+                hand.discard_rule.keep_value(PONE, kept, dealt),
+                TableDiscardRule().keep_value(PONE, kept, dealt),
+            )
+            self.assertEqual(
+                app.discard_rule.keep_value(PONE, kept, dealt),
+                both.keep_value(PONE, kept, dealt),
+            )
+
+    def test_a_table_only_ladder_runs_without_a_bundle(self):
+        output = self.root / "ladder.json"
+        code, printed = run_cli(
+            [
+                *self.table_args("hand", "heuristic"),
+                *self.table_args("app", "heuristic", self.crib, self.play),
+                "--rungs",
+                "hand,app",
+                "--pairs",
+                "3",
+                "--output",
+                str(output),
+            ]
+        )
+        report = json.loads(output.read_text(encoding="utf-8"))
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            [r["description"] for r in report["rungs"]],
+            ["app-table discards, legacy simulator's default play"] * 2,
+        )
+        self.assertTrue(
+            "seed 42, app-table discards for hand, app. Win" in printed, printed
+        )
+        _, mixed = run_cli(
+            [
+                *self.table_args("app", "heuristic", self.crib),
+                "--discards",
+                "random",
+                "--rungs",
+                "random,app",
+                "--pairs",
+                "2",
+            ]
+        )
+        self.assertTrue("random discards; app-table discards for app." in mixed, mixed)
+
+    def test_player_names_are_literal_in_markdown_and_unchanged_in_json(self):
+        output = self.root / "ladder.json"
+        lower = "hand\\\n*test*"
+        upper = r"June\|old ``https://example.com/:smile::+1::smiley_cat:``"
+        _, printed = run_cli(
+            [
+                *self.table_args(lower, "heuristic"),
+                *self.table_args(upper, "heuristic"),
+                "--rungs",
+                f"{lower},{upper}",
+                "--pairs",
+                "1",
+                "--output",
+                str(output),
+            ]
+        )
+        lines = printed.splitlines()
+        self.assertEqual(len(lines), 5)
+        paragraph_name = f"``` {upper} ```"
+        cell_name = (
+            r"``` June\\|old ``https://example.com/:smile::+1::smiley_cat:`` ```"
+        )
+        self.assertTrue(rf"for hand\\ \*test\*, {paragraph_name}." in lines[0], printed)
+        self.assertTrue(
+            lines[4].startswith(rf"| {cell_name} vs hand\\ \*test\* |"), printed
+        )
+        report = json.loads(output.read_text(encoding="utf-8"))
+        self.assertEqual([rung["name"] for rung in report["rungs"]], [lower, upper])
 
 
 if __name__ == "__main__":  # pragma: no cover

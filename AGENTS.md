@@ -994,8 +994,9 @@ both locks in the child so it can start a match even if a parent thread
 holds either lock. The CFR policy's off-support calls sample its stored row,
 so report them apart from heuristic fallbacks.
 
-`python -m artifact_pipeline.strength_ladder` runs the ladder; its rungs share
-one discard rule so that a rung's edge over the one below is pegging alone.
+`python -m artifact_pipeline.strength_ladder` runs the ladder. Its built-in
+rungs share one discard rule, so a rung's edge over the one below is pegging
+alone; added players bring their own discard rules.
 [The strength-ladder page](docs/strength-ladder.md) records a reproducible
 run with its input digests and commit. Tests need no real policy bundle:
 `test_fixed_policy_fixtures.make_bundle` builds a complete small one. A summary
@@ -1019,6 +1020,23 @@ discard stream picks the card. Quote the CFR policy's
 off-support share over non-forced calls, since forced calls never consult a
 row, and define off-support as zero opponent reach under the saved policy
 and prior, never as untrained or uncertified.
+
+A `--table-player` discards as the cribbage-trainer app advises
+(`artifact_pipeline/table_discards.py`): exact hand value over the 46 unseen
+starters, the crib table by starter rank and, where a cell splits it, by each
+unseen starter's suit relation, and the play table's margin for the seat.
+The tables are release assets and trainer commits, not repository files, so
+the command takes their paths and the report records each file's SHA-256;
+cite the release or commit beside the digest. Check the rule against the
+app's own TypeScript, not a second Python copy: export the trainer's `main`
+with `git archive`, run `npm ci --ignore-scripts` there, bundle a script
+that calls `allScoredKeepDiscardsByExpectedNetScoreDescending` with
+`esbuild --bundle --platform=node`, and compare every keep's value over a
+few thousand deals with both table sets. The app breaks exact ties by rank
+and suit; the ladder draws among them so no suit is favoured, and such
+ties occur in about 3% of deals. A test of an argument check must assert
+the check's own message: five table-player mutants survived because another
+check rejected the same command line first.
 
 ## Lint Configuration Expectations
 
