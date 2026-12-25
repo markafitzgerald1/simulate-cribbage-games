@@ -1,0 +1,3459 @@
+{
+  "schema": "cribbage-strength-ladder.v1",
+  "seed": 42,
+  "pairs_per_match": 50000,
+  "target_score": 121,
+  "cross_table": true,
+  "python": "3.14.10",
+  "provenance": {
+    "discards": "random",
+    "policy_manifest_sha256": "bc096b75f956c2091c3be73cfe2d9eec0157c87bc30ef6e11e0b283e1007171b",
+    "policy_fingerprint": "97e802efc11697e9b992e6414a9b279ff4ebf5f064e1dc9a4dbbf2d567f30871",
+    "rule_players": {
+      "pre-cut": {
+        "pegging": "heuristic",
+        "rule": "pre-cut"
+      },
+      "hand-48": {
+        "pegging": "heuristic",
+        "rule": "hand-48"
+      },
+      "legacy-default": {
+        "pegging": "heuristic",
+        "rule": "legacy-default"
+      }
+    },
+    "table_players": {
+      "hand": {
+        "pegging": "heuristic"
+      },
+      "hand-crib": {
+        "pegging": "heuristic",
+        "crib_sha256": "b7cc6f03d73829158a9cf9a3f261a0d9a3501cc07b5a892b26cfe757868dd126"
+      },
+      "app-june": {
+        "pegging": "heuristic",
+        "crib_sha256": "4cd8a9258d32973710361b9c2a764aea3b8c9a1178ab53e1c2aa38a53e030cc1",
+        "play_sha256": "7420b1804f64a32a73edb2fcc7fe9f53fe427510755c8b2b3723142e503cca5c"
+      },
+      "app-nov": {
+        "pegging": "heuristic",
+        "crib_sha256": "b7cc6f03d73829158a9cf9a3f261a0d9a3501cc07b5a892b26cfe757868dd126",
+        "play_sha256": "4ef452e27d34b7420700f0569fd121c26c1d9438c5f71f5d25d1c0feeaa7d90c"
+      },
+      "app-nov-cfr": {
+        "pegging": "cfr",
+        "crib_sha256": "b7cc6f03d73829158a9cf9a3f261a0d9a3501cc07b5a892b26cfe757868dd126",
+        "play_sha256": "4ef452e27d34b7420700f0569fd121c26c1d9438c5f71f5d25d1c0feeaa7d90c"
+      }
+    }
+  },
+  "rungs": [
+    {
+      "name": "random",
+      "description": "random discards, uniformly random playable card"
+    },
+    {
+      "name": "pre-cut",
+      "description": "pre-cut discards, legacy simulator's default play"
+    },
+    {
+      "name": "hand-48",
+      "description": "hand-48 discards, legacy simulator's default play"
+    },
+    {
+      "name": "hand",
+      "description": "app-table discards, legacy simulator's default play"
+    },
+    {
+      "name": "legacy-default",
+      "description": "legacy-default discards, legacy simulator's default play"
+    },
+    {
+      "name": "hand-crib",
+      "description": "app-table discards, legacy simulator's default play"
+    },
+    {
+      "name": "app-june",
+      "description": "app-table discards, legacy simulator's default play"
+    },
+    {
+      "name": "app-nov",
+      "description": "app-table discards, legacy simulator's default play"
+    },
+    {
+      "name": "app-nov-cfr",
+      "description": "app-table discards, CFR+ six-layer policy from the bundle"
+    }
+  ],
+  "matches": [
+    {
+      "player": "app-june",
+      "opponent": "app-nov",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 2728,
+        "split": 44817,
+        "both_lost": 2455
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.50273,
+        "se": 0.0007198342206550787
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.4411,
+        "se": 0.0022205212032962635
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.56436,
+        "se": 0.002217488253200693
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 0.12709,
+        "se": 0.01817448950808186
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 0.05374,
+        "se": 0.009910207086236385
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.98662,
+        "se": 0.004002141908378199
+      },
+      "elo": 1.8970171481420883,
+      "elo_se": 0.5002069598348093,
+      "win_rate_se_as_iid_games": 0.0015811152617693626,
+      "policy_decisions": {}
+    },
+    {
+      "player": "app-june",
+      "opponent": "app-nov-cfr",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 2378,
+        "split": 39838,
+        "both_lost": 7784
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.44594,
+        "se": 0.0009786569794313367
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.38858,
+        "se": 0.0021798639196367654
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.5033,
+        "se": 0.0022360416359370307
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -2.65072,
+        "se": 0.02761773930687464
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -2.85399,
+        "se": 0.02082858608254444
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.01274,
+        "se": 0.0038837167138078264
+      },
+      "elo": -37.712147267922,
+      "elo_se": 0.6880841802781432,
+      "win_rate_se_as_iid_games": 0.001571869957725511,
+      "policy_decisions": {
+        "app-nov-cfr": {
+          "forced": 1199294,
+          "heuristic_equivalent": 953750,
+          "missing_menu_fallback": 0,
+          "off_support": 35030,
+          "trained": 1387963
+        }
+      }
+    },
+    {
+      "player": "app-june",
+      "opponent": "hand",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 7750,
+        "split": 39090,
+        "both_lost": 3160
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.5459,
+        "se": 0.0010241507592613276
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.48914,
+        "se": 0.002235562829093214
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.60266,
+        "se": 0.0021884501991787444
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 2.31135,
+        "se": 0.030939852440491387
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 0.18499,
+        "se": 0.017175050906634102
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.94963,
+        "se": 0.0038017688423846365
+      },
+      "elo": 31.984636961997886,
+      "elo_se": 0.7177010766358208,
+      "win_rate_se_as_iid_games": 0.0015744624161916345,
+      "policy_decisions": {}
+    },
+    {
+      "player": "app-june",
+      "opponent": "hand-48",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 7706,
+        "split": 39148,
+        "both_lost": 3146
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.5456,
+        "se": 0.001021583903883305
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.49014,
+        "se": 0.002235655512620722
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.60106,
+        "se": 0.0021899391417728696
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 2.28605,
+        "se": 0.030834205404298296
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 0.14597,
+        "se": 0.017213845634013052
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.95146,
+        "se": 0.0038063587764874066
+      },
+      "elo": 31.774415578183994,
+      "elo_se": 0.7158230186203155,
+      "win_rate_se_as_iid_games": 0.0015745495863897078,
+      "policy_decisions": {}
+    },
+    {
+      "player": "app-june",
+      "opponent": "hand-crib",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 3579,
+        "split": 43481,
+        "both_lost": 2940
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.50639,
+        "se": 0.0008069054343153221
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.45086,
+        "se": 0.0022252649828918987
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.56192,
+        "se": 0.0022188773603637507
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 0.30877,
+        "se": 0.021801881299157732
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 0.75592,
+        "se": 0.012072647350448076
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.9873,
+        "se": 0.003975284927876888
+      },
+      "elo": 4.440468545049946,
+      "elo_se": 0.5607869164952379,
+      "win_rate_se_as_iid_games": 0.001581009702373771,
+      "policy_decisions": {}
+    },
+    {
+      "player": "app-june",
+      "opponent": "legacy-default",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 5303,
+        "split": 41701,
+        "both_lost": 2996
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.52307,
+        "se": 0.000905136391621588
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.46402,
+        "se": 0.002230293316172903
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.58212,
+        "se": 0.002205725145268179
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 1.12904,
+        "se": 0.024984444320760076
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 0.57863,
+        "se": 0.013837777138815427
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.01396,
+        "se": 0.003934769626832087
+      },
+      "elo": 16.04206837030451,
+      "elo_se": 0.6302950192160132,
+      "win_rate_se_as_iid_games": 0.0015794548904606298,
+      "policy_decisions": {}
+    },
+    {
+      "player": "app-june",
+      "opponent": "pre-cut",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 10973,
+        "split": 36541,
+        "both_lost": 2486
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.58487,
+        "se": 0.001096296355605539
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.52892,
+        "se": 0.002232346823288619
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.64082,
+        "se": 0.0021455737278715066
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 4.21316,
+        "se": 0.03486689217999513
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 0.21937,
+        "se": 0.018939836599353443
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.99438,
+        "se": 0.0037651098035829792
+      },
+      "elo": 59.55009040375796,
+      "elo_se": 0.7843841477684221,
+      "win_rate_se_as_iid_games": 0.0015581947346208047,
+      "policy_decisions": {}
+    },
+    {
+      "player": "app-june",
+      "opponent": "random",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 49284,
+        "split": 716,
+        "both_lost": 0
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.99284,
+        "se": 0.00026566162598687534
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.99004,
+        "se": 0.00044409448589038795
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.99564,
+        "se": 0.00029465495826625523
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 43.36736,
+        "se": 0.04100864258645165
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 11.02207,
+        "se": 0.024313111295134915
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.23456,
+        "se": 0.003514097196376633
+      },
+      "elo": 856.7864974374007,
+      "elo_se": 6.492034825188833,
+      "win_rate_se_as_iid_games": 0.00026662209960916694,
+      "policy_decisions": {}
+    },
+    {
+      "player": "app-nov",
+      "opponent": "app-june",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 2455,
+        "split": 44817,
+        "both_lost": 2728
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.49727,
+        "se": 0.0007198342206550787
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.43564,
+        "se": 0.002217488253200693
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.5589,
+        "se": 0.0022205212032962635
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -0.12709,
+        "se": 0.01817448950808186
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -0.05374,
+        "se": 0.009910207086236385
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.98662,
+        "se": 0.004002141908378199
+      },
+      "elo": -1.897017148142084,
+      "elo_se": 0.5002069598348093,
+      "win_rate_se_as_iid_games": 0.0015811152617693626,
+      "policy_decisions": {}
+    },
+    {
+      "player": "app-nov",
+      "opponent": "app-nov-cfr",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 1779,
+        "split": 40861,
+        "both_lost": 7360
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.44419,
+        "se": 0.0009228336309640046
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.38768,
+        "se": 0.0021789399504314366
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.5007,
+        "se": 0.002236088147145375
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -2.65643,
+        "se": 0.02432851681949832
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -2.72606,
+        "se": 0.020178282404347894
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.01458,
+        "se": 0.003936630337378437
+      },
+      "elo": -38.943031653771094,
+      "elo_se": 0.6493406366639624,
+      "win_rate_se_as_iid_games": 0.0015712582343459652,
+      "policy_decisions": {
+        "app-nov-cfr": {
+          "forced": 1199300,
+          "heuristic_equivalent": 951250,
+          "missing_menu_fallback": 0,
+          "off_support": 36075,
+          "trained": 1390127
+        }
+      }
+    },
+    {
+      "player": "app-nov",
+      "opponent": "hand",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 7667,
+        "split": 39026,
+        "both_lost": 3307
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.5436,
+        "se": 0.001029272552844853
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.48666,
+        "se": 0.00223529434724297
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.60054,
+        "se": 0.0021904177972712265
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 2.1752,
+        "se": 0.031317485769108255
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 0.14334,
+        "se": 0.01742087663198533
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.95668,
+        "se": 0.003787446956339975
+      },
+      "elo": 30.37352492571186,
+      "elo_se": 0.7206918496339088,
+      "win_rate_se_as_iid_games": 0.0015751159957285686,
+      "policy_decisions": {}
+    },
+    {
+      "player": "app-nov",
+      "opponent": "hand-48",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 7716,
+        "split": 39008,
+        "both_lost": 3276
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.5444,
+        "se": 0.0010294629647927688
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.49192,
+        "se": 0.0022357983468741
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.59688,
+        "se": 0.002193714101616524
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 2.17976,
+        "se": 0.03115550577600696
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 0.13407,
+        "se": 0.017568972026773835
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.95862,
+        "se": 0.003797399414974192
+      },
+      "elo": 30.933760449693736,
+      "elo_se": 0.7210297729056792,
+      "win_rate_se_as_iid_games": 0.0015748925042681486,
+      "policy_decisions": {}
+    },
+    {
+      "player": "app-nov",
+      "opponent": "hand-crib",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 3601,
+        "split": 43098,
+        "both_lost": 3301
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.503,
+        "se": 0.0008306827316587324
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.44322,
+        "se": 0.0022216253834494437
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.56278,
+        "se": 0.002218393981563498
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 0.18167,
+        "se": 0.02230863002789446
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 0.70863,
+        "se": 0.012450866272810855
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.99332,
+        "se": 0.003920001897996684
+      },
+      "elo": 2.0846385290381257,
+      "elo_se": 0.5772382630922028,
+      "win_rate_se_as_iid_games": 0.001581110369329099,
+      "policy_decisions": {}
+    },
+    {
+      "player": "app-nov",
+      "opponent": "legacy-default",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 5079,
+        "split": 41702,
+        "both_lost": 3219
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.5186,
+        "se": 0.0009071368463165626
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.4598,
+        "se": 0.0022288513982702193
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.5774,
+        "se": 0.0022091361220278197
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 0.98206,
+        "se": 0.02550918221926273
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 0.53953,
+        "se": 0.014049754285890906
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.02502,
+        "se": 0.003941166153286734
+      },
+      "elo": 12.930570597728568,
+      "elo_se": 0.6312167456795834,
+      "win_rate_se_as_iid_games": 0.0015800444297550621,
+      "policy_decisions": {}
+    },
+    {
+      "player": "app-nov",
+      "opponent": "pre-cut",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 10718,
+        "split": 36585,
+        "both_lost": 2697
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.58021,
+        "se": 0.0011012953169007396
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.51882,
+        "se": 0.0022345057646648053
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.6416,
+        "se": 0.002144546754355249
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 4.01927,
+        "se": 0.03490621495119235
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 0.15253,
+        "se": 0.019101777130408334
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.0023,
+        "se": 0.0037783832155558906
+      },
+      "elo": 56.22124832195065,
+      "elo_se": 0.7854721598285967,
+      "win_rate_se_as_iid_games": 0.0015606612569676996,
+      "policy_decisions": {}
+    },
+    {
+      "player": "app-nov",
+      "opponent": "random",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 49320,
+        "split": 680,
+        "both_lost": 0
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.9932,
+        "se": 0.00025899139277364144
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.9912,
+        "se": 0.0004176777335384086
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.9952,
+        "se": 0.0003090972513986762
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 43.32438,
+        "se": 0.041169931401169854
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 11.12838,
+        "se": 0.0243378310067344
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.24897,
+        "se": 0.0035211399788328507
+      },
+      "elo": 865.8111192705155,
+      "elo_se": 6.661683728295334,
+      "win_rate_se_as_iid_games": 0.0002598799722949044,
+      "policy_decisions": {}
+    },
+    {
+      "player": "app-nov-cfr",
+      "opponent": "app-june",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 7784,
+        "split": 39838,
+        "both_lost": 2378
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.55406,
+        "se": 0.0009786569794313367
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.4967,
+        "se": 0.0022360416359370307
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.61142,
+        "se": 0.0021798639196367654
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 2.65072,
+        "se": 0.02761773930687464
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 2.85399,
+        "se": 0.02082858608254444
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.01274,
+        "se": 0.0038837167138078264
+      },
+      "elo": 37.71214726792199,
+      "elo_se": 0.6880841802781432,
+      "win_rate_se_as_iid_games": 0.001571869957725511,
+      "policy_decisions": {
+        "app-nov-cfr": {
+          "forced": 1199294,
+          "heuristic_equivalent": 953750,
+          "missing_menu_fallback": 0,
+          "off_support": 35030,
+          "trained": 1387963
+        }
+      }
+    },
+    {
+      "player": "app-nov-cfr",
+      "opponent": "app-nov",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 7360,
+        "split": 40861,
+        "both_lost": 1779
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.55581,
+        "se": 0.0009228336309640046
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.4993,
+        "se": 0.002236088147145375
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.61232,
+        "se": 0.0021789399504314366
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 2.65643,
+        "se": 0.02432851681949832
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 2.72606,
+        "se": 0.020178282404347894
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.01458,
+        "se": 0.003936630337378437
+      },
+      "elo": 38.943031653771115,
+      "elo_se": 0.6493406366639624,
+      "win_rate_se_as_iid_games": 0.0015712582343459652,
+      "policy_decisions": {
+        "app-nov-cfr": {
+          "forced": 1199300,
+          "heuristic_equivalent": 951250,
+          "missing_menu_fallback": 0,
+          "off_support": 36075,
+          "trained": 1390127
+        }
+      }
+    },
+    {
+      "player": "app-nov-cfr",
+      "opponent": "hand",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 12120,
+        "split": 35688,
+        "both_lost": 2192
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.59928,
+        "se": 0.001110897976362491
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.54104,
+        "se": 0.0022285451972697177
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.65752,
+        "se": 0.002122225027837853
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 5.01563,
+        "se": 0.03455338612628082
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 3.09972,
+        "se": 0.022341980702570537
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.96252,
+        "se": 0.003707395296916388
+      },
+      "elo": 69.91550615259837,
+      "elo_se": 0.8036143356917483,
+      "win_rate_se_as_iid_games": 0.0015496563541637222,
+      "policy_decisions": {
+        "app-nov-cfr": {
+          "forced": 1195276,
+          "heuristic_equivalent": 946594,
+          "missing_menu_fallback": 0,
+          "off_support": 35926,
+          "trained": 1378271
+        }
+      }
+    },
+    {
+      "player": "app-nov-cfr",
+      "opponent": "hand-48",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 12230,
+        "split": 35667,
+        "both_lost": 2103
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.60127,
+        "se": 0.0011082474029954345
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.54558,
+        "se": 0.0022267798371120705
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.65696,
+        "se": 0.0021230547131966017
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 5.01006,
+        "se": 0.03432164529032238
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 3.11823,
+        "se": 0.02231516732350115
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.96563,
+        "se": 0.0037233253047546763
+      },
+      "elo": 71.35624912164064,
+      "elo_se": 0.803031491208624,
+      "win_rate_se_as_iid_games": 0.001548368131614701,
+      "policy_decisions": {
+        "app-nov-cfr": {
+          "forced": 1195368,
+          "heuristic_equivalent": 946727,
+          "missing_menu_fallback": 0,
+          "off_support": 35777,
+          "trained": 1379391
+        }
+      }
+    },
+    {
+      "player": "app-nov-cfr",
+      "opponent": "hand-crib",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 8843,
+        "split": 38632,
+        "both_lost": 2525
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.56318,
+        "se": 0.0010280986780157996
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.50602,
+        "se": 0.0022359282590243344
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.62034,
+        "se": 0.0021703593935562706
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 2.99392,
+        "se": 0.029544571723184043
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 3.56208,
+        "se": 0.021387390441131374
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.0166,
+        "se": 0.0038011547950005287
+      },
+      "elo": 44.137883580408435,
+      "elo_se": 0.7259878714985045,
+      "win_rate_se_as_iid_games": 0.0015684651338171338,
+      "policy_decisions": {
+        "app-nov-cfr": {
+          "forced": 1205312,
+          "heuristic_equivalent": 949863,
+          "missing_menu_fallback": 0,
+          "off_support": 36302,
+          "trained": 1386172
+        }
+      }
+    },
+    {
+      "player": "app-nov-cfr",
+      "opponent": "legacy-default",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 10351,
+        "split": 37501,
+        "both_lost": 2148
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.58203,
+        "se": 0.0010560984276466743
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.52718,
+        "se": 0.0022327840599782973
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.63688,
+        "se": 0.002150667296305123
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 3.97899,
+        "se": 0.03113442240741223
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 3.55544,
+        "se": 0.02156493981119774
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.03205,
+        "se": 0.0038143475110349735
+      },
+      "elo": 57.520103676162,
+      "elo_se": 0.7541508364586382,
+      "win_rate_se_as_iid_games": 0.0015597149710764463,
+      "policy_decisions": {
+        "app-nov-cfr": {
+          "forced": 1207928,
+          "heuristic_equivalent": 951985,
+          "missing_menu_fallback": 0,
+          "off_support": 35983,
+          "trained": 1388346
+        }
+      }
+    },
+    {
+      "player": "app-nov-cfr",
+      "opponent": "pre-cut",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 15163,
+        "split": 33150,
+        "both_lost": 1687
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.63476,
+        "se": 0.0011497048684013164
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.5787,
+        "se": 0.0022082173182172288
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.69082,
+        "se": 0.002066843000520305
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 6.80699,
+        "se": 0.03705822862798735
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 3.03241,
+        "se": 0.022801808925780556
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.00235,
+        "se": 0.0036915392587973357
+      },
+      "elo": 96.0124869440265,
+      "elo_se": 0.8614752155866716,
+      "win_rate_se_as_iid_games": 0.001522628458948538,
+      "policy_decisions": {
+        "app-nov-cfr": {
+          "forced": 1193358,
+          "heuristic_equivalent": 945099,
+          "missing_menu_fallback": 0,
+          "off_support": 34823,
+          "trained": 1399400
+        }
+      }
+    },
+    {
+      "player": "app-nov-cfr",
+      "opponent": "random",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 49324,
+        "split": 676,
+        "both_lost": 0
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.99324,
+        "se": 0.0002582390012132849
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.9909,
+        "se": 0.00042467329436655064
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.99558,
+        "se": 0.00029666653370517614
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 43.11698,
+        "se": 0.04077144785031795
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 10.61851,
+        "se": 0.02379499803817249
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.31019,
+        "se": 0.0035459547027415733
+      },
+      "elo": 866.8430021219351,
+      "elo_se": 6.681365631618676,
+      "win_rate_se_as_iid_games": 0.0002591197097868085,
+      "policy_decisions": {
+        "app-nov-cfr": {
+          "forced": 1263521,
+          "heuristic_equivalent": 885802,
+          "missing_menu_fallback": 0,
+          "off_support": 168691,
+          "trained": 1379004
+        }
+      }
+    },
+    {
+      "player": "hand",
+      "opponent": "app-june",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 3160,
+        "split": 39090,
+        "both_lost": 7750
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.4541,
+        "se": 0.0010241507592613276
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.39734,
+        "se": 0.0021884501991787444
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.51086,
+        "se": 0.002235562829093214
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -2.31135,
+        "se": 0.030939852440491387
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -0.18499,
+        "se": 0.017175050906634102
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.94963,
+        "se": 0.0038017688423846365
+      },
+      "elo": -31.984636961997857,
+      "elo_se": 0.7177010766358208,
+      "win_rate_se_as_iid_games": 0.0015744624161916348,
+      "policy_decisions": {}
+    },
+    {
+      "player": "hand",
+      "opponent": "app-nov",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 3307,
+        "split": 39026,
+        "both_lost": 7667
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.4564,
+        "se": 0.001029272552844853
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.39946,
+        "se": 0.0021904177972712265
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.51334,
+        "se": 0.00223529434724297
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -2.1752,
+        "se": 0.031317485769108255
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -0.14334,
+        "se": 0.01742087663198533
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.95668,
+        "se": 0.003787446956339975
+      },
+      "elo": -30.373524925711916,
+      "elo_se": 0.7206918496339086,
+      "win_rate_se_as_iid_games": 0.0015751159957285686,
+      "policy_decisions": {}
+    },
+    {
+      "player": "hand",
+      "opponent": "app-nov-cfr",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 2192,
+        "split": 35688,
+        "both_lost": 12120
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.40072,
+        "se": 0.001110897976362491
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.34248,
+        "se": 0.002122225027837853
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.45896,
+        "se": 0.0022285451972697177
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -5.01563,
+        "se": 0.03455338612628082
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -3.09972,
+        "se": 0.022341980702570537
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.96252,
+        "se": 0.003707395296916388
+      },
+      "elo": -69.91550615259835,
+      "elo_se": 0.8036143356917482,
+      "win_rate_se_as_iid_games": 0.0015496563541637224,
+      "policy_decisions": {
+        "app-nov-cfr": {
+          "forced": 1195276,
+          "heuristic_equivalent": 946594,
+          "missing_menu_fallback": 0,
+          "off_support": 35926,
+          "trained": 1378271
+        }
+      }
+    },
+    {
+      "player": "hand",
+      "opponent": "hand-48",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 563,
+        "split": 48882,
+        "both_lost": 555
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.50008,
+        "se": 0.00033436822223734244
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.44624,
+        "se": 0.0022231275478302812
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.55392,
+        "se": 0.002223050046901828
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 0.0048,
+        "se": 0.007979023279590674
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -0.00541,
+        "se": 0.00399136984739139
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.9191,
+        "se": 0.004078411022534313
+      },
+      "elo": 0.05558969415794799,
+      "elo_se": 0.2323428440943416,
+      "win_rate_se_as_iid_games": 0.0015811388098456126,
+      "policy_decisions": {}
+    },
+    {
+      "player": "hand",
+      "opponent": "hand-crib",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 3439,
+        "split": 39196,
+        "both_lost": 7365
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.46074,
+        "se": 0.0010244969691906353
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.40246,
+        "se": 0.0021931290806296118
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.51902,
+        "se": 0.002234471894943632
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -1.98517,
+        "se": 0.030765962236059614
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 0.57187,
+        "se": 0.017158259882040592
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.94038,
+        "se": 0.0037810573970651117
+      },
+      "elo": -27.336915761345633,
+      "elo_se": 0.7163097378952034,
+      "win_rate_se_as_iid_games": 0.0015762571249640716,
+      "policy_decisions": {}
+    },
+    {
+      "player": "hand",
+      "opponent": "legacy-default",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 4238,
+        "split": 39054,
+        "both_lost": 6708
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.4753,
+        "se": 0.0010403940832189348
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.41738,
+        "se": 0.002205351668899922
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.53322,
+        "se": 0.0022311495226819407
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -1.22251,
+        "se": 0.03191126215885313
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 0.37476,
+        "se": 0.017680750861516617
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.96871,
+        "se": 0.0037962622341112056
+      },
+      "elo": -17.17729996143215,
+      "elo_se": 0.7247084043564971,
+      "win_rate_se_as_iid_games": 0.0015792083776373527,
+      "policy_decisions": {}
+    },
+    {
+      "player": "hand",
+      "opponent": "pre-cut",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 7121,
+        "split": 39592,
+        "both_lost": 3287
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.53834,
+        "se": 0.0010056943454262474
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.48542,
+        "se": 0.0022351394562683956
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.59126,
+        "se": 0.0021985288077663143
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 1.81411,
+        "se": 0.030283466444989394
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -0.03723,
+        "se": 0.016104308911509067
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.96815,
+        "se": 0.003856774435221858
+      },
+      "elo": 26.693761175573034,
+      "elo_se": 0.7029612950890732,
+      "win_rate_se_as_iid_games": 0.0015764835692134566,
+      "policy_decisions": {}
+    },
+    {
+      "player": "hand",
+      "opponent": "random",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 48927,
+        "split": 1073,
+        "both_lost": 0
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.98927,
+        "se": 0.00032403617388933564
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.9854,
+        "se": 0.0005364164006171856
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.99314,
+        "se": 0.0003691361987541517
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 41.22144,
+        "se": 0.042576567990043966
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 11.02392,
+        "se": 0.024389441436184458
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.28032,
+        "se": 0.0035444414529378627
+      },
+      "elo": 785.8860468643921,
+      "elo_se": 5.303019658425335,
+      "win_rate_se_as_iid_games": 0.0003258046515935587,
+      "policy_decisions": {}
+    },
+    {
+      "player": "hand-48",
+      "opponent": "app-june",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 3146,
+        "split": 39148,
+        "both_lost": 7706
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.4544,
+        "se": 0.001021583903883305
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.39894,
+        "se": 0.0021899391417728696
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.50986,
+        "se": 0.002235655512620722
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -2.28605,
+        "se": 0.030834205404298296
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -0.14597,
+        "se": 0.017213845634013052
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.95146,
+        "se": 0.0038063587764874066
+      },
+      "elo": -31.774415578184012,
+      "elo_se": 0.7158230186203155,
+      "win_rate_se_as_iid_games": 0.0015745495863897078,
+      "policy_decisions": {}
+    },
+    {
+      "player": "hand-48",
+      "opponent": "app-nov",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 3276,
+        "split": 39008,
+        "both_lost": 7716
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.4556,
+        "se": 0.0010294629647927688
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.40312,
+        "se": 0.002193714101616524
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.50808,
+        "se": 0.0022357983468741
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -2.17976,
+        "se": 0.03115550577600696
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -0.13407,
+        "se": 0.017568972026773835
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.95862,
+        "se": 0.003797399414974192
+      },
+      "elo": -30.933760449693715,
+      "elo_se": 0.7210297729056792,
+      "win_rate_se_as_iid_games": 0.0015748925042681486,
+      "policy_decisions": {}
+    },
+    {
+      "player": "hand-48",
+      "opponent": "app-nov-cfr",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 2103,
+        "split": 35667,
+        "both_lost": 12230
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.39873,
+        "se": 0.0011082474029954345
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.34304,
+        "se": 0.0021230547131966017
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.45442,
+        "se": 0.0022267798371120705
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -5.01006,
+        "se": 0.03432164529032238
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -3.11823,
+        "se": 0.02231516732350115
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.96563,
+        "se": 0.0037233253047546763
+      },
+      "elo": -71.35624912164069,
+      "elo_se": 0.8030314912086242,
+      "win_rate_se_as_iid_games": 0.001548368131614701,
+      "policy_decisions": {
+        "app-nov-cfr": {
+          "forced": 1195368,
+          "heuristic_equivalent": 946727,
+          "missing_menu_fallback": 0,
+          "off_support": 35777,
+          "trained": 1379391
+        }
+      }
+    },
+    {
+      "player": "hand-48",
+      "opponent": "hand",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 555,
+        "split": 48882,
+        "both_lost": 563
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.49992,
+        "se": 0.00033436822223734244
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.44608,
+        "se": 0.002223050046901828
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.55376,
+        "se": 0.0022231275478302812
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -0.0048,
+        "se": 0.007979023279590674
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 0.00541,
+        "se": 0.00399136984739139
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.9191,
+        "se": 0.004078411022534313
+      },
+      "elo": -0.05558969415801159,
+      "elo_se": 0.23234284409434158,
+      "win_rate_se_as_iid_games": 0.0015811388098456126,
+      "policy_decisions": {}
+    },
+    {
+      "player": "hand-48",
+      "opponent": "hand-crib",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 3291,
+        "split": 39267,
+        "both_lost": 7442
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.45849,
+        "se": 0.0010192444138593568
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.40056,
+        "se": 0.002191421861393988
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.51642,
+        "se": 0.002234884239989025
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -2.03657,
+        "se": 0.030727691688812724
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 0.54378,
+        "se": 0.017206980787917346
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.94664,
+        "se": 0.003791852023857922
+      },
+      "elo": -28.910645307263277,
+      "elo_se": 0.7131588789294192,
+      "win_rate_se_as_iid_games": 0.0015756805510635714,
+      "policy_decisions": {}
+    },
+    {
+      "player": "hand-48",
+      "opponent": "legacy-default",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 4274,
+        "split": 38957,
+        "both_lost": 6769
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.47505,
+        "se": 0.0010449266899815264
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.41588,
+        "se": 0.0022042172496089555
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.53422,
+        "se": 0.0022308472304457135
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -1.23251,
+        "se": 0.032096044695876506
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 0.36436,
+        "se": 0.017797588906686708
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.97073,
+        "se": 0.003807683719941327
+      },
+      "elo": -17.351447051768112,
+      "elo_se": 0.7279019157731452,
+      "win_rate_se_as_iid_games": 0.0015791690773948176,
+      "policy_decisions": {}
+    },
+    {
+      "player": "hand-48",
+      "opponent": "pre-cut",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 6960,
+        "split": 39741,
+        "both_lost": 3299
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.53661,
+        "se": 0.0009995569720045003
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.47566,
+        "se": 0.0022334392879639823
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.59756,
+        "se": 0.0021931112882711754
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 1.83384,
+        "se": 0.030444972573728826
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -0.01676,
+        "se": 0.016313727495642926
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.96669,
+        "se": 0.003858964460854
+      },
+      "elo": 25.484841708222007,
+      "elo_se": 0.6983070654358757,
+      "win_rate_se_as_iid_games": 0.0015768947583779966,
+      "policy_decisions": {}
+    },
+    {
+      "player": "hand-48",
+      "opponent": "random",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 48919,
+        "split": 1081,
+        "both_lost": 0
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.98919,
+        "se": 0.00032521530299151974
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.98532,
+        "se": 0.0005378621923083629
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.99306,
+        "se": 0.0003712674033492515
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 41.2304,
+        "se": 0.04255908530871929
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 11.03828,
+        "se": 0.02427195656286299
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.27926,
+        "se": 0.0035183695977672
+      },
+      "elo": 784.5816093412174,
+      "elo_se": 5.283355871408831,
+      "win_rate_se_as_iid_games": 0.000327003729336532,
+      "policy_decisions": {}
+    },
+    {
+      "player": "hand-crib",
+      "opponent": "app-june",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 2940,
+        "split": 43481,
+        "both_lost": 3579
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.49361,
+        "se": 0.0008069054343153221
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.43808,
+        "se": 0.0022188773603637507
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.54914,
+        "se": 0.0022252649828918987
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -0.30877,
+        "se": 0.021801881299157732
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -0.75592,
+        "se": 0.012072647350448076
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.9873,
+        "se": 0.003975284927876888
+      },
+      "elo": -4.4404685450499715,
+      "elo_se": 0.5607869164952379,
+      "win_rate_se_as_iid_games": 0.001581009702373771,
+      "policy_decisions": {}
+    },
+    {
+      "player": "hand-crib",
+      "opponent": "app-nov",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 3301,
+        "split": 43098,
+        "both_lost": 3601
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.497,
+        "se": 0.0008306827316587324
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.43722,
+        "se": 0.002218393981563498
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.55678,
+        "se": 0.0022216253834494437
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -0.18167,
+        "se": 0.02230863002789446
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -0.70863,
+        "se": 0.012450866272810855
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.99332,
+        "se": 0.003920001897996684
+      },
+      "elo": -2.0846385290381195,
+      "elo_se": 0.5772382630922028,
+      "win_rate_se_as_iid_games": 0.001581110369329099,
+      "policy_decisions": {}
+    },
+    {
+      "player": "hand-crib",
+      "opponent": "app-nov-cfr",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 2525,
+        "split": 38632,
+        "both_lost": 8843
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.43682,
+        "se": 0.0010280986780157996
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.37966,
+        "se": 0.0021703593935562706
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.49398,
+        "se": 0.0022359282590243344
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -2.99392,
+        "se": 0.029544571723184043
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -3.56208,
+        "se": 0.021387390441131374
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.0166,
+        "se": 0.0038011547950005287
+      },
+      "elo": -44.137883580408435,
+      "elo_se": 0.7259878714985045,
+      "win_rate_se_as_iid_games": 0.0015684651338171338,
+      "policy_decisions": {
+        "app-nov-cfr": {
+          "forced": 1205312,
+          "heuristic_equivalent": 949863,
+          "missing_menu_fallback": 0,
+          "off_support": 36302,
+          "trained": 1386172
+        }
+      }
+    },
+    {
+      "player": "hand-crib",
+      "opponent": "hand",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 7365,
+        "split": 39196,
+        "both_lost": 3439
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.53926,
+        "se": 0.0010244969691906353
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.48098,
+        "se": 0.002234471894943632
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.59754,
+        "se": 0.0021931290806296118
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 1.98517,
+        "se": 0.030765962236059614
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -0.57187,
+        "se": 0.017158259882040592
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.94038,
+        "se": 0.0037810573970651117
+      },
+      "elo": 27.336915761345576,
+      "elo_se": 0.7163097378952035,
+      "win_rate_se_as_iid_games": 0.0015762571249640714,
+      "policy_decisions": {}
+    },
+    {
+      "player": "hand-crib",
+      "opponent": "hand-48",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 7442,
+        "split": 39267,
+        "both_lost": 3291
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.54151,
+        "se": 0.0010192444138593568
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.48358,
+        "se": 0.002234884239989025
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.59944,
+        "se": 0.002191421861393988
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 2.03657,
+        "se": 0.030727691688812724
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -0.54378,
+        "se": 0.017206980787917346
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.94664,
+        "se": 0.003791852023857922
+      },
+      "elo": 28.910645307263344,
+      "elo_se": 0.7131588789294191,
+      "win_rate_se_as_iid_games": 0.0015756805510635714,
+      "policy_decisions": {}
+    },
+    {
+      "player": "hand-crib",
+      "opponent": "legacy-default",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 4161,
+        "split": 43397,
+        "both_lost": 2442
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.51719,
+        "se": 0.0008089518935408466
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.4538,
+        "se": 0.0022265242752341516
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.58058,
+        "se": 0.002206860819511175
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 0.83147,
+        "se": 0.021472523702804086
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -0.18499,
+        "se": 0.011326651749691838
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.01823,
+        "se": 0.003977734253239624
+      },
+      "elo": 11.94954497372903,
+      "elo_se": 0.5627825497783927,
+      "win_rate_se_as_iid_games": 0.001580204113081598,
+      "policy_decisions": {}
+    },
+    {
+      "player": "hand-crib",
+      "opponent": "pre-cut",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 10617,
+        "split": 36651,
+        "both_lost": 2732
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.57885,
+        "se": 0.0011002625875468233
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.5219,
+        "se": 0.0022339444062357957
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.6358,
+        "se": 0.00215203620443442
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 3.86052,
+        "se": 0.034608369816812055
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -0.55235,
+        "se": 0.018882733401242895
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.00031,
+        "se": 0.0037518501576678286
+      },
+      "elo": 55.25169303980848,
+      "elo_se": 0.784039252200237,
+      "win_rate_se_as_iid_games": 0.0015613541478473102,
+      "policy_decisions": {}
+    },
+    {
+      "player": "hand-crib",
+      "opponent": "random",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 49332,
+        "split": 668,
+        "both_lost": 0
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.99332,
+        "se": 0.0002567272291312387
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.99088,
+        "se": 0.00042513542172175684
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.99576,
+        "se": 0.00029058929237454163
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 43.24159,
+        "se": 0.04113182736011664
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 10.54609,
+        "se": 0.024124532204772012
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.23047,
+        "se": 0.0034941974429495834
+      },
+      "elo": 868.9250869543155,
+      "elo_se": 6.721258423394528,
+      "win_rate_se_as_iid_games": 0.0002575922669646746,
+      "policy_decisions": {}
+    },
+    {
+      "player": "legacy-default",
+      "opponent": "app-june",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 2996,
+        "split": 41701,
+        "both_lost": 5303
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.47693,
+        "se": 0.000905136391621588
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.41788,
+        "se": 0.002205725145268179
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.53598,
+        "se": 0.002230293316172903
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -1.12904,
+        "se": 0.024984444320760076
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -0.57863,
+        "se": 0.013837777138815427
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.01396,
+        "se": 0.003934769626832087
+      },
+      "elo": -16.042068370304452,
+      "elo_se": 0.6302950192160132,
+      "win_rate_se_as_iid_games": 0.0015794548904606298,
+      "policy_decisions": {}
+    },
+    {
+      "player": "legacy-default",
+      "opponent": "app-nov",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 3219,
+        "split": 41702,
+        "both_lost": 5079
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.4814,
+        "se": 0.0009071368463165626
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.4226,
+        "se": 0.0022091361220278197
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.5402,
+        "se": 0.0022288513982702193
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -0.98206,
+        "se": 0.02550918221926273
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -0.53953,
+        "se": 0.014049754285890906
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.02502,
+        "se": 0.003941166153286734
+      },
+      "elo": -12.93057059772858,
+      "elo_se": 0.6312167456795835,
+      "win_rate_se_as_iid_games": 0.0015800444297550621,
+      "policy_decisions": {}
+    },
+    {
+      "player": "legacy-default",
+      "opponent": "app-nov-cfr",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 2148,
+        "split": 37501,
+        "both_lost": 10351
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.41797,
+        "se": 0.0010560984276466743
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.36312,
+        "se": 0.002150667296305123
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.47282,
+        "se": 0.0022327840599782973
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -3.97899,
+        "se": 0.03113442240741223
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -3.55544,
+        "se": 0.02156493981119774
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.03205,
+        "se": 0.0038143475110349735
+      },
+      "elo": -57.52010367616198,
+      "elo_se": 0.754150836458638,
+      "win_rate_se_as_iid_games": 0.0015597149710764465,
+      "policy_decisions": {
+        "app-nov-cfr": {
+          "forced": 1207928,
+          "heuristic_equivalent": 951985,
+          "missing_menu_fallback": 0,
+          "off_support": 35983,
+          "trained": 1388346
+        }
+      }
+    },
+    {
+      "player": "legacy-default",
+      "opponent": "hand",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 6708,
+        "split": 39054,
+        "both_lost": 4238
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.5247,
+        "se": 0.0010403940832189348
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.46678,
+        "se": 0.0022311495226819407
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.58262,
+        "se": 0.002205351668899922
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 1.22251,
+        "se": 0.03191126215885313
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -0.37476,
+        "se": 0.017680750861516617
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.96871,
+        "se": 0.0037962622341112056
+      },
+      "elo": 17.1772999614322,
+      "elo_se": 0.7247084043564971,
+      "win_rate_se_as_iid_games": 0.001579208377637353,
+      "policy_decisions": {}
+    },
+    {
+      "player": "legacy-default",
+      "opponent": "hand-48",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 6769,
+        "split": 38957,
+        "both_lost": 4274
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.52495,
+        "se": 0.0010449266899815264
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.46578,
+        "se": 0.0022308472304457135
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.58412,
+        "se": 0.0022042172496089555
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 1.23251,
+        "se": 0.032096044695876506
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -0.36436,
+        "se": 0.017797588906686708
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.97073,
+        "se": 0.003807683719941327
+      },
+      "elo": 17.351447051768133,
+      "elo_se": 0.7279019157731452,
+      "win_rate_se_as_iid_games": 0.0015791690773948176,
+      "policy_decisions": {}
+    },
+    {
+      "player": "legacy-default",
+      "opponent": "hand-crib",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 2442,
+        "split": 43397,
+        "both_lost": 4161
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.48281,
+        "se": 0.0008089518935408466
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.41942,
+        "se": 0.002206860819511175
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.5462,
+        "se": 0.0022265242752341516
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -0.83147,
+        "se": 0.021472523702804086
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 0.18499,
+        "se": 0.011326651749691838
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.01823,
+        "se": 0.003977734253239624
+      },
+      "elo": -11.94954497372901,
+      "elo_se": 0.5627825497783926,
+      "win_rate_se_as_iid_games": 0.001580204113081598,
+      "policy_decisions": {}
+    },
+    {
+      "player": "legacy-default",
+      "opponent": "pre-cut",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 9097,
+        "split": 37904,
+        "both_lost": 2999
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.56098,
+        "se": 0.0010654818144998723
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.50556,
+        "se": 0.0022359520830362964
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.6164,
+        "se": 0.0021746529337592344
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 3.04921,
+        "se": 0.033126765842295916
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -0.35447,
+        "se": 0.01811483048012502
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.0252,
+        "se": 0.003844579927104692
+      },
+      "elo": 42.58522907756049,
+      "elo_se": 0.7515513525617036,
+      "win_rate_se_as_iid_games": 0.0015693356543454938,
+      "policy_decisions": {}
+    },
+    {
+      "player": "legacy-default",
+      "opponent": "random",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 49213,
+        "split": 787,
+        "both_lost": 0
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.99213,
+        "se": 0.0002783214171712718
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.98924,
+        "se": 0.0004613986408455442
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.99502,
+        "se": 0.00031481101333892753
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 42.60741,
+        "se": 0.04136931459719637
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 10.68913,
+        "se": 0.024246955585374076
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.28861,
+        "se": 0.0035480469459609203
+      },
+      "elo": 840.2375398630395,
+      "elo_se": 6.192237645875359,
+      "win_rate_se_as_iid_games": 0.00027942911623522775,
+      "policy_decisions": {}
+    },
+    {
+      "player": "pre-cut",
+      "opponent": "app-june",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 2486,
+        "split": 36541,
+        "both_lost": 10973
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.41513,
+        "se": 0.001096296355605539
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.35918,
+        "se": 0.0021455737278715066
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.47108,
+        "se": 0.002232346823288619
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -4.21316,
+        "se": 0.03486689217999513
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -0.21937,
+        "se": 0.018939836599353443
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.99438,
+        "se": 0.0037651098035829792
+      },
+      "elo": -59.55009040375795,
+      "elo_se": 0.7843841477684221,
+      "win_rate_se_as_iid_games": 0.0015581947346208047,
+      "policy_decisions": {}
+    },
+    {
+      "player": "pre-cut",
+      "opponent": "app-nov",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 2697,
+        "split": 36585,
+        "both_lost": 10718
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.41979,
+        "se": 0.0011012953169007396
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.3584,
+        "se": 0.002144546754355249
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.48118,
+        "se": 0.0022345057646648053
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -4.01927,
+        "se": 0.03490621495119235
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -0.15253,
+        "se": 0.019101777130408334
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.0023,
+        "se": 0.0037783832155558906
+      },
+      "elo": -56.22124832195063,
+      "elo_se": 0.7854721598285967,
+      "win_rate_se_as_iid_games": 0.0015606612569676996,
+      "policy_decisions": {}
+    },
+    {
+      "player": "pre-cut",
+      "opponent": "app-nov-cfr",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 1687,
+        "split": 33150,
+        "both_lost": 15163
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.36524,
+        "se": 0.0011497048684013164
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.30918,
+        "se": 0.002066843000520305
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.4213,
+        "se": 0.0022082173182172288
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -6.80699,
+        "se": 0.03705822862798735
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -3.03241,
+        "se": 0.022801808925780556
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.00235,
+        "se": 0.0036915392587973357
+      },
+      "elo": -96.0124869440265,
+      "elo_se": 0.8614752155866716,
+      "win_rate_se_as_iid_games": 0.001522628458948538,
+      "policy_decisions": {
+        "app-nov-cfr": {
+          "forced": 1193358,
+          "heuristic_equivalent": 945099,
+          "missing_menu_fallback": 0,
+          "off_support": 34823,
+          "trained": 1399400
+        }
+      }
+    },
+    {
+      "player": "pre-cut",
+      "opponent": "hand",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 3287,
+        "split": 39592,
+        "both_lost": 7121
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.46166,
+        "se": 0.0010056943454262474
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.40874,
+        "se": 0.0021985288077663143
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.51458,
+        "se": 0.0022351394562683956
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -1.81411,
+        "se": 0.030283466444989394
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 0.03723,
+        "se": 0.016104308911509067
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.96815,
+        "se": 0.003856774435221858
+      },
+      "elo": -26.693761175573016,
+      "elo_se": 0.702961295089073,
+      "win_rate_se_as_iid_games": 0.001576483569213457,
+      "policy_decisions": {}
+    },
+    {
+      "player": "pre-cut",
+      "opponent": "hand-48",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 3299,
+        "split": 39741,
+        "both_lost": 6960
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.46339,
+        "se": 0.0009995569720045003
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.40244,
+        "se": 0.0021931112882711754
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.52434,
+        "se": 0.0022334392879639823
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -1.83384,
+        "se": 0.030444972573728826
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 0.01676,
+        "se": 0.016313727495642926
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 8.96669,
+        "se": 0.003858964460854
+      },
+      "elo": -25.484841708222,
+      "elo_se": 0.6983070654358757,
+      "win_rate_se_as_iid_games": 0.0015768947583779966,
+      "policy_decisions": {}
+    },
+    {
+      "player": "pre-cut",
+      "opponent": "hand-crib",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 2732,
+        "split": 36651,
+        "both_lost": 10617
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.42115,
+        "se": 0.0011002625875468233
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.3642,
+        "se": 0.00215203620443442
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.4781,
+        "se": 0.0022339444062357957
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -3.86052,
+        "se": 0.034608369816812055
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 0.55235,
+        "se": 0.018882733401242895
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.00031,
+        "se": 0.0037518501576678286
+      },
+      "elo": -55.25169303980847,
+      "elo_se": 0.784039252200237,
+      "win_rate_se_as_iid_games": 0.0015613541478473102,
+      "policy_decisions": {}
+    },
+    {
+      "player": "pre-cut",
+      "opponent": "legacy-default",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 2999,
+        "split": 37904,
+        "both_lost": 9097
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.43902,
+        "se": 0.0010654818144998723
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.3836,
+        "se": 0.0021746529337592344
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.49444,
+        "se": 0.0022359520830362964
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -3.04921,
+        "se": 0.033126765842295916
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 0.35447,
+        "se": 0.01811483048012502
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.0252,
+        "se": 0.003844579927104692
+      },
+      "elo": -42.58522907756045,
+      "elo_se": 0.7515513525617034,
+      "win_rate_se_as_iid_games": 0.0015693356543454943,
+      "policy_decisions": {}
+    },
+    {
+      "player": "pre-cut",
+      "opponent": "random",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 48573,
+        "split": 1427,
+        "both_lost": 0
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.98573,
+        "se": 0.0003723306522464838
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.98098,
+        "se": 0.0006108782656512743
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.99048,
+        "se": 0.00043427084155314466
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": 39.65233,
+        "se": 0.04354978694667589
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": 10.86532,
+        "se": 0.024331470698692407
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.43083,
+        "se": 0.003620645302076423
+      },
+      "elo": 735.7336004353533,
+      "elo_se": 4.598234826790109,
+      "win_rate_se_as_iid_games": 0.00037505155778905924,
+      "policy_decisions": {}
+    },
+    {
+      "player": "random",
+      "opponent": "app-june",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 0,
+        "split": 716,
+        "both_lost": 49284
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.00716,
+        "se": 0.00026566162598687534
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.00436,
+        "se": 0.00029465495826625523
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.00996,
+        "se": 0.00044409448589038795
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -43.36736,
+        "se": 0.04100864258645165
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -11.02207,
+        "se": 0.024313111295134915
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.23456,
+        "se": 0.003514097196376633
+      },
+      "elo": -856.786497437402,
+      "elo_se": 6.492034825188883,
+      "win_rate_se_as_iid_games": 0.0002666220996091659,
+      "policy_decisions": {}
+    },
+    {
+      "player": "random",
+      "opponent": "app-nov",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 0,
+        "split": 680,
+        "both_lost": 49320
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.0068,
+        "se": 0.00025899139277364144
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.0048,
+        "se": 0.0003090972513986762
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.0088,
+        "se": 0.0004176777335384086
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -43.32438,
+        "se": 0.041169931401169854
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -11.12838,
+        "se": 0.0243378310067344
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.24897,
+        "se": 0.0035211399788328507
+      },
+      "elo": -865.8111192705162,
+      "elo_se": 6.661683728295362,
+      "win_rate_se_as_iid_games": 0.00025987997229490385,
+      "policy_decisions": {}
+    },
+    {
+      "player": "random",
+      "opponent": "app-nov-cfr",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 0,
+        "split": 676,
+        "both_lost": 49324
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.00676,
+        "se": 0.0002582390012132849
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.00442,
+        "se": 0.00029666653370517614
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.0091,
+        "se": 0.00042467329436655064
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -43.11698,
+        "se": 0.04077144785031795
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -10.61851,
+        "se": 0.02379499803817249
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.31019,
+        "se": 0.0035459547027415733
+      },
+      "elo": -866.8430021219347,
+      "elo_se": 6.6813656316186645,
+      "win_rate_se_as_iid_games": 0.0002591197097868088,
+      "policy_decisions": {
+        "app-nov-cfr": {
+          "forced": 1263521,
+          "heuristic_equivalent": 885802,
+          "missing_menu_fallback": 0,
+          "off_support": 168691,
+          "trained": 1379004
+        }
+      }
+    },
+    {
+      "player": "random",
+      "opponent": "hand",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 0,
+        "split": 1073,
+        "both_lost": 48927
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.01073,
+        "se": 0.00032403617388933564
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.00686,
+        "se": 0.0003691361987541517
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.0146,
+        "se": 0.0005364164006171856
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -41.22144,
+        "se": 0.042576567990043966
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -11.02392,
+        "se": 0.024389441436184458
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.28032,
+        "se": 0.0035444414529378627
+      },
+      "elo": -785.8860468643925,
+      "elo_se": 5.3030196584253435,
+      "win_rate_se_as_iid_games": 0.0003258046515935584,
+      "policy_decisions": {}
+    },
+    {
+      "player": "random",
+      "opponent": "hand-48",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 0,
+        "split": 1081,
+        "both_lost": 48919
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.01081,
+        "se": 0.00032521530299151974
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.00694,
+        "se": 0.0003712674033492515
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.01468,
+        "se": 0.0005378621923083629
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -41.2304,
+        "se": 0.04255908530871929
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -11.03828,
+        "se": 0.02427195656286299
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.27926,
+        "se": 0.0035183695977672
+      },
+      "elo": -784.5816093412171,
+      "elo_se": 5.283355871408824,
+      "win_rate_se_as_iid_games": 0.00032700372933653217,
+      "policy_decisions": {}
+    },
+    {
+      "player": "random",
+      "opponent": "hand-crib",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 0,
+        "split": 668,
+        "both_lost": 49332
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.00668,
+        "se": 0.0002567272291312387
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.00424,
+        "se": 0.00029058929237454163
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.00912,
+        "se": 0.00042513542172175684
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -43.24159,
+        "se": 0.04113182736011664
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -10.54609,
+        "se": 0.024124532204772012
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.23047,
+        "se": 0.0034941974429495834
+      },
+      "elo": -868.925086954316,
+      "elo_se": 6.721258423394548,
+      "win_rate_se_as_iid_games": 0.0002575922669646742,
+      "policy_decisions": {}
+    },
+    {
+      "player": "random",
+      "opponent": "legacy-default",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 0,
+        "split": 787,
+        "both_lost": 49213
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.00787,
+        "se": 0.0002783214171712718
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.00498,
+        "se": 0.00031481101333892753
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.01076,
+        "se": 0.0004613986408455442
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -42.60741,
+        "se": 0.04136931459719637
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -10.68913,
+        "se": 0.024246955585374076
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.28861,
+        "se": 0.0035480469459609203
+      },
+      "elo": -840.2375398630404,
+      "elo_se": 6.192237645875393,
+      "win_rate_se_as_iid_games": 0.000279429116235227,
+      "policy_decisions": {}
+    },
+    {
+      "player": "random",
+      "opponent": "pre-cut",
+      "pairs": 50000,
+      "games": 100000,
+      "pair_outcomes": {
+        "both_won": 0,
+        "split": 1427,
+        "both_lost": 48573
+      },
+      "win_rate": {
+        "n": 50000,
+        "mu": 0.01427,
+        "se": 0.0003723306522464838
+      },
+      "won_as_first_pone": {
+        "n": 50000,
+        "mu": 0.00952,
+        "se": 0.00043427084155314466
+      },
+      "won_as_first_dealer": {
+        "n": 50000,
+        "mu": 0.01902,
+        "se": 0.0006108782656512743
+      },
+      "point_margin": {
+        "n": 50000,
+        "mu": -39.65233,
+        "se": 0.04354978694667589
+      },
+      "pegging_margin": {
+        "n": 50000,
+        "mu": -10.86532,
+        "se": 0.024331470698692407
+      },
+      "hands_per_game": {
+        "n": 50000,
+        "mu": 9.43083,
+        "se": 0.003620645302076423
+      },
+      "elo": -735.7336004353533,
+      "elo_se": 4.598234826790111,
+      "win_rate_se_as_iid_games": 0.0003750515577890592,
+      "policy_decisions": {}
+    }
+  ]
+}

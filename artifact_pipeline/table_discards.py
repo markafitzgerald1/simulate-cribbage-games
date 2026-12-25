@@ -160,6 +160,14 @@ def load_play_table(
     return margins
 
 
+def _unseen_suits(cards: Sequence[PhysicalCard]) -> list[list[int]]:
+    """List, per rank, the suits of that rank not among the cards."""
+    held: list[set[int]] = [set() for _ in range(13)]
+    for rank, suit in cards:
+        held[rank].add(suit)
+    return [[suit for suit in range(4) if suit not in held[rank]] for rank in range(13)]
+
+
 class TableDiscardRule:  # pylint: disable=too-few-public-methods
     """Keep the four cards the app's hand, crib and play values rank first."""
 
@@ -167,35 +175,61 @@ class TableDiscardRule:  # pylint: disable=too-few-public-methods
         self,
         crib: Mapping[tuple[str, str], tuple[CribCell, ...]] | None = None,
         play: Mapping[tuple[str, tuple[int, ...]], float] | None = None,
+        hand_starters: int = 46,
     ) -> None:
+        if hand_starters not in (46, 48):
+            raise ValueError("hand_starters must be 46 or 48")
         self._crib = crib
         self._play = play
+        self._hand_starters = hand_starters
 
     def keep_value(
         self, role: str, kept: Sequence[PhysicalCard], dealt: Sequence[PhysicalCard]
     ) -> float:
-        """Return E(hand) +/- E(crib) + E(deltaP) for one keep."""
-        discards = [card for card in dealt if card not in kept]
-        held = [[suit for rank, suit in dealt if rank == r] for r in range(13)]
+        """Return E(hand) +/- E(crib) + E(deltaP) for one keep.
+
+        With hand_starters=48 the hand counts the player's own two discards
+        as possible starters, as an older rule did; the crib never does.
+        """
         ranks = tuple(sorted(rank for rank, _suit in kept))
-        suits = {suit for _rank, suit in kept}
-        hand = 0.0
-        crib = 0.0
-        for rank in range(13):
-            unseen = [suit for suit in range(4) if suit not in held[rank]]
-            hand += len(unseen) * cached_pairs_runs_and_fifteens_points(
-                insert_sorted(ranks, rank)
-            )
-            for suit in unseen:
-                if len(suits) == 1:
-                    hand += 5 if suit in suits else 4
-                hand += (JACK, suit) in kept
-            if self._crib is not None:
-                crib += self._crib_points(role, discards, rank, unseen)
-        value = (hand + (crib if role == DEALER else -crib)) / 46
+        starters = _unseen_suits(dealt if self._hand_starters == 46 else kept)
+        signed_crib = 0.0
+        if self._crib is not None:
+            unseen = starters if self._hand_starters == 46 else _unseen_suits(dealt)
+            discards = [card for card in dealt if card not in kept]
+            # A running total, not sum(): since Python 3.12 sum() compensates
+            # float rounding, which can move a near tie across the tolerance.
+            crib = 0.0
+            for rank in range(13):
+                crib += self._crib_points(role, discards, rank, unseen[rank])
+            signed_crib = crib if role == DEALER else -crib
+        hand = self._hand_points(kept, ranks, starters)
+        if self._hand_starters == 46:
+            value = (hand + signed_crib) / 46
+        else:
+            value = hand / 48 + signed_crib / 46
         if self._play is not None:
             value += self._play[(role, ranks)]
         return value
+
+    @staticmethod
+    def _hand_points(
+        kept: Sequence[PhysicalCard],
+        ranks: tuple[int, ...],
+        starters: Sequence[Sequence[int]],
+    ) -> float:
+        """Total the keep's points with each starter suit listed per rank."""
+        suits = {suit for _rank, suit in kept}
+        hand = 0.0
+        for rank in range(13):
+            hand += len(starters[rank]) * cached_pairs_runs_and_fifteens_points(
+                insert_sorted(ranks, rank)
+            )
+            for suit in starters[rank]:
+                if len(suits) == 1:
+                    hand += 5 if suit in suits else 4
+                hand += (JACK, suit) in kept
+        return hand
 
     def _crib_points(
         self,
