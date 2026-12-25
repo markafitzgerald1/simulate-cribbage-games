@@ -2,12 +2,13 @@
 //! flushing each file under a temporary name before renaming it, so an
 //! interrupted run never leaves a partial file under a final name.
 
-use cfr_inputs::driver::{self, Outcome};
+use cfr_inputs::driver::{self, CheckedTrees, Outcome};
 use cfr_inputs::game::{canonical, feasible};
 use cfr_inputs::menus::{self, FILES};
-use cfr_inputs::solve::{Game, MASS_LIMIT, POLICY_UNITS, TreeFiles};
+use cfr_inputs::solve::{Game, MASS_LIMIT, POLICY_UNITS, TreeFiles, certificate};
 use cfr_inputs::support::Pair;
 use cfr_inputs::trees::{Menus, Tree, offsets_bytes};
+use cfr_inputs::values::play_values;
 use rayon::prelude::*;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -16,7 +17,8 @@ use std::time::Instant;
 const USAGE: &str = "usage: cfr-inputs <menus|trees> --output DIR [--range START..END] [--threads N]
        cfr-inputs <offsets|digests> --output DIR [--threads N]
        cfr-inputs solve --output DIR --prior FILE [--pause-after-seconds S] [--max-iterations N] [--threads N]
-       cfr-inputs support --output DIR (--policy FILE --prior FILE)... [--threads N]";
+       cfr-inputs support --output DIR (--policy FILE --prior FILE)... [--threads N]
+       cfr-inputs values --output DIR --policy FILE --prior FILE [--threads N]";
 
 /// The parsed command line.
 struct Options {
@@ -162,6 +164,30 @@ fn check_feasible(chance: &[u64]) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Refuse a prior the certificate cannot carry exactly, or that `prior_mass`
+/// or `check_feasible` refuses.
+fn check_certifiable(chance: &[u64]) -> std::io::Result<()> {
+    let mass = prior_mass(chance)?;
+    if mass > MASS_LIMIT {
+        return Err(std::io::Error::other(format!(
+            "prior mass {mass} exceeds the certificate's limit {MASS_LIMIT}"
+        )));
+    }
+    check_feasible(chance)
+}
+
+/// Read a policy: one little-endian `u16` per action.
+fn read_policy(bytes: &[u8]) -> std::io::Result<Vec<u16>> {
+    let (words, rest) = bytes.as_chunks::<2>();
+    if !rest.is_empty() {
+        return Err(std::io::Error::other("policy must be little-endian u16"));
+    }
+    Ok(words
+        .iter()
+        .map(|&chunk| u16::from_le_bytes(chunk))
+        .collect())
+}
+
 /// Refuse a policy that is not a rounded policy for `menus`: one value per
 /// action, and exactly `POLICY_UNITS` units in every menu.
 fn check_policy(menus: &Menus, policy: &[u16]) -> std::io::Result<()> {
@@ -187,6 +213,21 @@ fn check_policy(menus: &Menus, policy: &[u16]) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Report a missing tree file as the I/O error it is, before any walk would
+/// panic on it.
+fn check_trees(dir: &Path) -> std::io::Result<()> {
+    for pone_hand in 0..1820 {
+        let path = dir.join("trees").join(format!("{pone_hand}.bin"));
+        if !std::fs::metadata(&path)?.is_file() {
+            return Err(std::io::Error::other(format!(
+                "{} is not a file",
+                path.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Compute the support bits for the `--policy`/`--prior` pairs, matched in
 /// the order given, and write `support.bin`: one byte per menu, with bit `k`
 /// set when the menu is reached with positive weight under prior `k` while
@@ -205,18 +246,8 @@ fn support(options: &Options) -> std::io::Result<()> {
     let policies = options
         .policies
         .iter()
-        .map(|path| {
-            let bytes = std::fs::read(path)?;
-            let (words, rest) = bytes.as_chunks::<2>();
-            if !rest.is_empty() {
-                return Err(std::io::Error::other("policy must be little-endian u16"));
-            }
-            Ok(words
-                .iter()
-                .map(|&chunk| u16::from_le_bytes(chunk))
-                .collect())
-        })
-        .collect::<std::io::Result<Vec<Vec<u16>>>>()?;
+        .map(|path| read_policy(&std::fs::read(path)?))
+        .collect::<std::io::Result<Vec<_>>>()?;
     let priors = options
         .priors
         .iter()
@@ -236,21 +267,58 @@ fn support(options: &Options) -> std::io::Result<()> {
         .zip(&priors)
         .map(|(policy, prior)| Pair { policy, prior })
         .collect();
-    // A missing tree file is an I/O error, reported as one, not a panic.
-    for pone_hand in 0..1820 {
-        let path = options
-            .output
-            .join("trees")
-            .join(format!("{pone_hand}.bin"));
-        if !std::fs::metadata(&path)?.is_file() {
-            return Err(std::io::Error::other(format!(
-                "{} is not a file",
-                path.display()
-            )));
-        }
-    }
+    check_trees(&options.output)?;
     let flags = cfr_inputs::support::support(&menus, &TreeFiles(&options.output), &pairs);
     driver::write_atomic(&options.output.join("support.bin"), &flags)
+}
+
+/// Compute what every card costs against the best one, the opponent playing
+/// `--policy` on `--prior`, and write `values.bin`, one little-endian `u16`
+/// per action in the policy's order. `values.json`, written last, binds those bytes to the
+/// SHA-256 of every input, and records each seat's best-response total from
+/// the certificate of the same inputs, their denominator and the exposure. The
+/// values' own totals must match those before anything is written.
+/// Those digests are of the bytes the computation used: each tree is checked
+/// every time it is read.
+fn values(options: &Options) -> std::io::Result<()> {
+    let ([policy_path], [prior_path]) = (options.policies.as_slice(), options.priors.as_slice())
+    else {
+        return Err(std::io::Error::other(
+            "values needs exactly one --policy and one --prior",
+        ));
+    };
+    let prior_bytes = std::fs::read(prior_path)?;
+    let chance = read_prior(&prior_bytes)?;
+    check_certifiable(&chance)?;
+    let policy_bytes = std::fs::read(policy_path)?;
+    let policy = read_policy(&policy_bytes)?;
+    let (menus, menus_digest) = driver::load_menus(&options.output)?;
+    check_policy(&menus, &policy)?;
+    let game = Game::new(&menus, &chance);
+    let trees = CheckedTrees::open(&options.output)?;
+    let exact = certificate(&game, &trees, &policy);
+    let values = play_values(&game, &trees, &policy);
+    assert_eq!(
+        values.totals,
+        [exact.upper, -exact.lower],
+        "the values' totals differ from the certificate's best responses"
+    );
+    let costs = driver::u16_bytes(&values.costs);
+    let record = format!(
+        "{{\"menus_sha256\":\"{}\",\"trees_sha256\":\"{}\",\"offsets_sha256\":\"{}\",\"prior_sha256\":\"{}\",\"policy_sha256\":\"{}\",\"values_sha256\":\"{}\",\"pone_best_response\":{},\"dealer_best_response\":{},\"denominator\":{},\"exposure\":{}}}\n",
+        menus_digest,
+        trees.sha256(),
+        driver::sha256(&offsets_bytes(&menus)),
+        driver::sha256(&prior_bytes),
+        driver::sha256(&policy_bytes),
+        driver::sha256(&costs),
+        values.totals[0],
+        values.totals[1],
+        exact.denominator,
+        exact.exposure()
+    );
+    driver::write_atomic(&options.output.join("values.bin"), &costs)?;
+    driver::write_atomic(&options.output.join("values.json"), record.as_bytes())
 }
 
 /// Run or resume the CFR+ solve on one prior. Before any work it rejects a
@@ -267,13 +335,7 @@ fn solve(options: &Options) -> std::io::Result<ExitCode> {
     };
     let bytes = std::fs::read(path)?;
     let chance = read_prior(&bytes)?;
-    let mass = prior_mass(&chance)?;
-    if mass > MASS_LIMIT {
-        return Err(std::io::Error::other(format!(
-            "prior mass {mass} exceeds the certificate's limit {MASS_LIMIT}"
-        )));
-    }
-    check_feasible(&chance)?;
+    check_certifiable(&chance)?;
     let menus = Menus::load(&options.output)?;
     let game = Game::new(&menus, &chance);
     let menus_digest = driver::folder_sha256(&options.output.join("menus"), FILES)?;
@@ -331,6 +393,7 @@ fn run(options: &Options) -> std::io::Result<()> {
             })
         }
         "support" => support(options),
+        "values" => values(options),
         "digests" => {
             println!("{}", digests(&options.output)?);
             Ok(())

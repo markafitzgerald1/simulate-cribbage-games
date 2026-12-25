@@ -10,11 +10,14 @@ import json
 import os
 from pathlib import Path
 import signal
+import sys
 import unittest
 from unittest.mock import Mock, patch
 
+from artifact_pipeline import adapter
 from artifact_pipeline.export_uncertainty import build_sidecar, encode_json
 from artifact_pipeline.generate_play_table import build_client_table
+from artifact_pipeline.legacy_engine import LEGACY_SOURCE, OLDER_LEGACY_SOURCES
 from artifact_pipeline.measure_fixed_play_table import (
     GateSettings,
     MeasurementRequest,
@@ -36,7 +39,9 @@ from artifact_pipeline.play_measurement_jobs import (
     measure_cells,
     sampler_digest,
 )
+from artifact_pipeline.six_layer_policy import SixLayerPolicy
 from artifact_pipeline.test_fixed_policy_fixtures import make_bundle
+from artifact_pipeline.test_legacy_versions import write_stale_bytecode
 from artifact_pipeline.test_six_layer_policy import temporary_directory
 
 STAMP = "2026-10-12T16:00:00+00:00"
@@ -145,6 +150,101 @@ class TestMeasurementJobs(unittest.TestCase):
         with patch("artifact_pipeline.play_measurement_jobs.sys.version", "other"):
             self.assertNotEqual(sampler_digest(), before)
 
+    def test_sampler_digest_refuses_stale_bytecode(self):
+        # The source is right and hashes right, but Python would not run it.
+        before = sampler_digest()
+        path = Path(adapter.__file__)
+        source = path.read_bytes()
+        edited = source.replace(b"rank, 0)", b"rank, 1)")
+        self.assertNotEqual(edited, source)
+        prefix = write_stale_bytecode(path, edited, self.root)
+        with patch.object(sys, "pycache_prefix", prefix):
+            with self.assertRaisesRegex(ValueError, "Stale bytecode for adapter.py"):
+                sampler_digest()
+        self.assertEqual(sampler_digest(), before)
+
+    def test_a_manifest_replaced_while_it_loads_is_refused(self):
+        original = self.path.read_bytes()
+        same = json.dumps(json.loads(original), indent=1).encode()
+        self.assertNotEqual(same, original)
+
+        def replace_then_load(path):
+            # Put back at once, so only the parsed bytes can show the change.
+            Path(path).write_bytes(same)
+            policy = SixLayerPolicy(path)
+            Path(path).write_bytes(original)
+            return policy
+
+        for module, message, load in (
+            (
+                "play_measurement_jobs",
+                "Worker policy",
+                lambda: CellWorker.load(self.path, self.digest),
+            ),
+            (
+                "measure_fixed_play_table",
+                "Pinned policy",
+                lambda: self.run_table(samples=2),
+            ),
+        ):
+            with self.subTest(module=module), patch(
+                f"artifact_pipeline.{module}.SixLayerPolicy", replace_then_load
+            ), self.assertRaisesRegex(ValueError, message):
+                load()
+
+    def test_resume_rejects_a_changed_legacy_file_under_an_older_bundle(self):
+        # The bundle names an older file, so only the checkpoint's own binding
+        # can tell that the heuristic now running is another one.
+        manifest = json.loads(self.path.read_bytes())
+        manifest["fallback"]["source_sha256"] = next(iter(OLDER_LEGACY_SOURCES))
+        self.path.write_text(json.dumps(manifest))
+        self.digest = hashlib.sha256(self.path.read_bytes()).hexdigest()
+        checkpoint = self.root / "cells"
+        self.run_table(checkpoint=checkpoint, samples=2)
+        self.run_table(checkpoint=checkpoint, samples=2)
+        with patch("artifact_pipeline.play_measurement_jobs.LEGACY_SHA256", "0" * 64):
+            with self.assertRaisesRegex(ValueError, "Checkpoint run"):
+                self.run_table(checkpoint=checkpoint, samples=2)
+
+    def test_an_edit_during_the_run_does_not_change_what_the_checkpoint_names(self):
+        # The process goes on running the bytes it read, so it must name those.
+        before = sampler_digest()
+        edited = self.root / LEGACY_SOURCE.name
+        edited.write_bytes(LEGACY_SOURCE.read_bytes() + b"# edited\n")
+        for module in ("legacy_engine", "play_measurement_jobs"):
+            with patch(f"artifact_pipeline.{module}.LEGACY_SOURCE", edited):
+                self.assertEqual(sampler_digest(), before)
+        # The other modules are hashed on disk, so the gate must come after.
+        digests = ["a" * 64]
+
+        def edit_during_gate(*_args):
+            digests[0] = "b" * 64
+            return {"promotion_gate": {}}
+
+        with patch(
+            "artifact_pipeline.measure_fixed_play_table.promotion_gate_metadata",
+            side_effect=edit_during_gate,
+        ), patch(
+            "artifact_pipeline.measure_fixed_play_table.sampler_digest",
+            side_effect=lambda: digests[0],
+        ):
+            table = self.run_table(samples=2)
+        self.assertEqual(table["__metadata__"]["sampler_sha256"], "a" * 64)
+
+    def test_workers_refuse_code_that_changed_after_the_parent_started(self):
+        checkpoint = self.root / "cells"
+        with patch(
+            "artifact_pipeline.measure_fixed_play_table.sampler_digest",
+            return_value="f" * 64,
+        ):
+            with self.assertRaises(BrokenProcessPool):
+                self.run_table(2, checkpoint, samples=2)
+        self.assertEqual(
+            [path.name for path in checkpoint.glob("*.json")], ["run.json"]
+        )
+        with self.assertRaisesRegex(ValueError, "code changed"):
+            _initialize(self.path, self.digest, "f" * 64)
+
     def test_resume_rejects_changed_inputs_seed_count_timestamp_code_and_schedule(self):
         checkpoint = self.root / "cells"
         self.run_table(checkpoint=checkpoint, samples=2)
@@ -243,6 +343,7 @@ class TestMeasurementJobs(unittest.TestCase):
             "artifact_pipeline.play_measurement_jobs.load_fixed_discards",
             side_effect=ValueError("bad"),
         ), patch("artifact_pipeline.play_measurement_jobs.SixLayerPolicy") as loader:
+            loader.return_value.manifest_sha256 = self.digest
             with self.assertRaisesRegex(ValueError, "bad"):
                 CellWorker.load(self.path, self.digest)
             loader.return_value.close.assert_called_once()
@@ -251,7 +352,7 @@ class TestMeasurementJobs(unittest.TestCase):
         with patch("artifact_pipeline.play_measurement_jobs._WORKER", []), patch(
             "artifact_pipeline.play_measurement_jobs.atexit.register"
         ) as register:
-            _initialize(self.path, self.digest)
+            _initialize(self.path, self.digest, sampler_digest())
             register.assert_called_once()
             binding = {"hands": [[0, 0, 1, 8]], "samples": 2, "seed": 42}
             document = _measure(_tasks(binding)[0], None)
@@ -272,7 +373,11 @@ class TestMeasurementJobs(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "worker failed"):
                 measure_cells(
                     self.path,
-                    {**task_binding, "policy_manifest_sha256": self.digest},
+                    {
+                        **task_binding,
+                        "policy_manifest_sha256": self.digest,
+                        "sampler_sha256": sampler_digest(),
+                    },
                     MeasurementJobs(STAMP, 2),
                     worker,
                 )
@@ -292,6 +397,7 @@ class TestMeasurementJobs(unittest.TestCase):
             "samples": 2,
             "seed": 42,
             "policy_manifest_sha256": self.digest,
+            "sampler_sha256": sampler_digest(),
         }
         task = _tasks(binding)[0]
         worker = CellWorker.load(self.path, self.digest)
