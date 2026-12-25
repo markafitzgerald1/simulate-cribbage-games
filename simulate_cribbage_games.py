@@ -33,7 +33,6 @@ import shelve
 from runstats import Statistics  # type: ignore
 from diskcache import Cache  # type: ignore
 
-
 MAX_CARD_COUNTING_VALUE = 10
 
 
@@ -2003,44 +2002,47 @@ def simulate_games(
                     ):
                         post_initial_play = next(dealer_kept_cards_possible_plays_cycle)
 
-                game_simulation_result = simulate_game(
-                    first_pone_dealt_cards,
-                    first_dealer_dealt_cards,
-                    deck_less_fixed_cards,
-                    first_pone_kept_including_played_cards,
-                    first_dealer_kept_including_played_cards,
-                    initial_starter,
-                    maximum_hands_per_game,
-                    first_pone_select_kept_cards,
-                    first_pone_discard_based_on_simulations,
-                    first_pone_select_each_possible_kept_hand,
-                    first_dealer_select_kept_cards,
-                    first_dealer_discard_based_on_simulations,
-                    first_dealer_select_each_possible_kept_hand,
-                    first_pone_select_play,
-                    first_pone_play_based_on_simulations,
-                    first_dealer_select_play,
-                    first_dealer_play_based_on_simulations,
-                    coach_discard_simulated_hand_count,
-                    coach_play_simulated_hand_count,
-                    tally_start_of_hand_position_results,
-                    estimate_first_pone_incomplete_game_wins_and_game_points,
-                    estimate_first_dealer_incomplete_game_wins_and_game_points,
-                    start_of_hand_position_results_tallies,
-                    hide_first_pone_hands,
-                    hide_first_dealer_hands,
-                    pone_dealt_cards_possible_keeps_cycle,
-                    dealer_dealt_cards_possible_keeps_cycle,
-                    dropped_keeps,
-                    initial_first_pone_score,
-                    initial_first_dealer_score,
-                    post_initial_play,
-                    initial_play_actions,
-                    hide_play_actions,
-                )
-                if game_simulation_result is None:
+                # Redraw here so a contradicted "Go" keeps the post-initial play.
+                while True:
+                    game_simulation_result = simulate_game(
+                        first_pone_dealt_cards,
+                        first_dealer_dealt_cards,
+                        deck_less_fixed_cards,
+                        first_pone_kept_including_played_cards,
+                        first_dealer_kept_including_played_cards,
+                        initial_starter,
+                        maximum_hands_per_game,
+                        first_pone_select_kept_cards,
+                        first_pone_discard_based_on_simulations,
+                        first_pone_select_each_possible_kept_hand,
+                        first_dealer_select_kept_cards,
+                        first_dealer_discard_based_on_simulations,
+                        first_dealer_select_each_possible_kept_hand,
+                        first_pone_select_play,
+                        first_pone_play_based_on_simulations,
+                        first_dealer_select_play,
+                        first_dealer_play_based_on_simulations,
+                        coach_discard_simulated_hand_count,
+                        coach_play_simulated_hand_count,
+                        tally_start_of_hand_position_results,
+                        estimate_first_pone_incomplete_game_wins_and_game_points,
+                        estimate_first_dealer_incomplete_game_wins_and_game_points,
+                        start_of_hand_position_results_tallies,
+                        hide_first_pone_hands,
+                        hide_first_dealer_hands,
+                        pone_dealt_cards_possible_keeps_cycle,
+                        dealer_dealt_cards_possible_keeps_cycle,
+                        dropped_keeps,
+                        initial_first_pone_score,
+                        initial_first_dealer_score,
+                        post_initial_play,
+                        initial_play_actions,
+                        hide_play_actions,
+                    )
+                    if game_simulation_result is not None:
+                        break
                     contradicted_go_deals += 1
-                    if contradicted_go_deals == 10_000:
+                    if contradicted_go_deals == 200_000:
                         raise ValueError(
                             f"{contradicted_go_deals} deals in a row could have"
                             ' played where the initial play actions say "Go"'
@@ -2067,7 +2069,7 @@ def simulate_games(
 
             first_pone_game_points: GamePoints
             first_dealer_game_points: GamePoints
-            (first_pone_game_points, first_dealer_game_points) = game_points(
+            first_pone_game_points, first_dealer_game_points = game_points(
                 final_first_pone_score, final_first_dealer_score
             )
 

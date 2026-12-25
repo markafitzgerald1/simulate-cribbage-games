@@ -1,7 +1,7 @@
 [
   {
     "path": "simulate_cribbage_games.py",
-    "line": 46,
+    "line": 45,
     "column": 0,
     "symbol": "too-few-public-methods",
     "message-id": "R0903",
@@ -11,7 +11,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 159,
+    "line": 158,
     "column": 0,
     "symbol": "too-few-public-methods",
     "message-id": "R0903",
@@ -21,7 +21,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 170,
+    "line": 169,
     "column": 4,
     "symbol": "no-else-return",
     "message-id": "R1705",
@@ -31,7 +31,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 418,
+    "line": 417,
     "column": 12,
     "symbol": "unnecessary-comprehension",
     "message-id": "R1721",
@@ -41,7 +41,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 439,
+    "line": 438,
     "column": 8,
     "symbol": "consider-using-generator",
     "message-id": "R1728",
@@ -51,7 +51,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 655,
+    "line": 654,
     "column": 0,
     "symbol": "too-many-arguments",
     "message-id": "R0913",
@@ -61,7 +61,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 655,
+    "line": 654,
     "column": 0,
     "symbol": "too-many-branches",
     "message-id": "R0912",
@@ -71,7 +71,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 655,
+    "line": 654,
     "column": 0,
     "symbol": "too-many-locals",
     "message-id": "R0914",
@@ -81,7 +81,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 655,
+    "line": 654,
     "column": 0,
     "symbol": "too-many-positional-arguments",
     "message-id": "R0917",
@@ -91,7 +91,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 655,
+    "line": 654,
     "column": 0,
     "symbol": "too-many-statements",
     "message-id": "R0915",
@@ -101,7 +101,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 722,
+    "line": 721,
     "column": 4,
     "symbol": "too-many-nested-blocks",
     "message-id": "R1702",
@@ -111,7 +111,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 722,
+    "line": 721,
     "column": 4,
     "symbol": "too-many-nested-blocks",
     "message-id": "R1702",
@@ -121,7 +121,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 722,
+    "line": 721,
     "column": 4,
     "symbol": "too-many-nested-blocks",
     "message-id": "R1702",
@@ -131,7 +131,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 722,
+    "line": 721,
     "column": 4,
     "symbol": "too-many-nested-blocks",
     "message-id": "R1702",
@@ -141,7 +141,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 1730,
+    "line": 1729,
     "column": 4,
     "symbol": "no-else-return",
     "message-id": "R1705",
@@ -151,7 +151,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 1743,
+    "line": 1742,
     "column": 4,
     "symbol": "no-else-return",
     "message-id": "R1705",
@@ -161,7 +161,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 1764,
+    "line": 1763,
     "column": 11,
     "symbol": "consider-using-generator",
     "message-id": "R1728",
@@ -171,7 +171,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 1818,
+    "line": 1817,
     "column": 0,
     "symbol": "too-many-arguments",
     "message-id": "R0913",
@@ -181,17 +181,17 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 1818,
+    "line": 1817,
     "column": 0,
     "symbol": "too-many-branches",
     "message-id": "R0912",
-    "message": "Too many branches (44/12)",
+    "message": "Too many branches (45/12)",
     "type": "refactor",
     "obj": "simulate_games"
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 1818,
+    "line": 1817,
     "column": 0,
     "symbol": "too-many-locals",
     "message-id": "R0914",
@@ -201,7 +201,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 1818,
+    "line": 1817,
     "column": 0,
     "symbol": "too-many-positional-arguments",
     "message-id": "R0917",
@@ -211,17 +211,17 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 1818,
+    "line": 1817,
     "column": 0,
     "symbol": "too-many-statements",
     "message-id": "R0915",
-    "message": "Too many statements (230/50)",
+    "message": "Too many statements (231/50)",
     "type": "refactor",
     "obj": "simulate_games"
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 2130,
+    "line": 2132,
     "column": 16,
     "symbol": "too-many-boolean-expressions",
     "message-id": "R0916",
@@ -231,7 +231,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 2679,
+    "line": 2681,
     "column": 24,
     "symbol": "consider-using-generator",
     "message-id": "R1728",
@@ -241,7 +241,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 2692,
+    "line": 2694,
     "column": 16,
     "symbol": "no-else-break",
     "message-id": "R1723",
@@ -251,7 +251,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 2794,
+    "line": 2796,
     "column": 0,
     "symbol": "inconsistent-return-statements",
     "message-id": "R1710",
@@ -261,7 +261,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 2861,
+    "line": 2863,
     "column": 13,
     "symbol": "use-a-generator",
     "message-id": "R1729",
@@ -271,7 +271,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 2942,
+    "line": 2944,
     "column": 0,
     "symbol": "too-many-locals",
     "message-id": "R0914",
@@ -281,7 +281,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 3027,
+    "line": 3029,
     "column": 0,
     "symbol": "invalid-name",
     "message-id": "C0103",
@@ -291,7 +291,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 3028,
+    "line": 3030,
     "column": 0,
     "symbol": "invalid-name",
     "message-id": "C0103",
@@ -301,7 +301,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 3162,
+    "line": 3164,
     "column": 0,
     "symbol": "invalid-name",
     "message-id": "C0103",
@@ -311,7 +311,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 3163,
+    "line": 3165,
     "column": 0,
     "symbol": "invalid-name",
     "message-id": "C0103",
@@ -321,7 +321,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 3437,
+    "line": 3439,
     "column": 0,
     "symbol": "invalid-name",
     "message-id": "C0103",
@@ -331,7 +331,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 3440,
+    "line": 3442,
     "column": 0,
     "symbol": "too-many-arguments",
     "message-id": "R0913",
@@ -341,7 +341,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 3440,
+    "line": 3442,
     "column": 0,
     "symbol": "too-many-locals",
     "message-id": "R0914",
@@ -351,7 +351,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 3440,
+    "line": 3442,
     "column": 0,
     "symbol": "too-many-positional-arguments",
     "message-id": "R0917",
@@ -361,7 +361,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 3606,
+    "line": 3608,
     "column": 0,
     "symbol": "too-many-arguments",
     "message-id": "R0913",
@@ -371,7 +371,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 3606,
+    "line": 3608,
     "column": 0,
     "symbol": "too-many-locals",
     "message-id": "R0914",
@@ -381,7 +381,7 @@
   },
   {
     "path": "simulate_cribbage_games.py",
-    "line": 3606,
+    "line": 3608,
     "column": 0,
     "symbol": "too-many-positional-arguments",
     "message-id": "R0917",

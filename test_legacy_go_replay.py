@@ -3,6 +3,7 @@
 import contextlib
 import io
 import itertools
+import random
 import sys
 import threading
 import time
@@ -110,6 +111,61 @@ class TestReplayedGo(unittest.TestCase):
                     time.time_ns(),
                     False,
                 )
+
+
+class TestRedrawKeepsThePostInitialPlay(unittest.TestCase):
+    def test_each_possible_play_is_simulated_as_often_as_asked(self) -> None:
+        dealt = sim.parse_cards("KS,QS,AH,9C")
+        statistics: Any = {}
+        random.seed(3)
+        with contextlib.redirect_stdout(io.StringIO()):
+            sim.simulate_games(
+                2,
+                2,
+                1,
+                sim.Points(0),
+                sim.Points(0),
+                list(dealt),
+                [],
+                list(dealt),
+                [],
+                None,
+                [*sim.parse_cards("KS,2C,QS"), sim.Go()],
+                statistics,
+                threading.Lock(),
+                sim.DEFAULT_SELECT_PONE_KEPT_CARDS,
+                None,
+                False,
+                sim.DEFAULT_SELECT_DEALER_KEPT_CARDS,
+                None,
+                False,
+                sim.DEFAULT_SELECT_PLAY,
+                None,
+                sim.DEFAULT_SELECT_PLAY,
+                None,
+                None,
+                None,
+                False,
+                False,
+                False,
+                False,
+                NO_STORE,
+                True,
+                True,
+                True,
+                True,
+                sys.maxsize,
+                False,
+                95,
+                time.time_ns(),
+                False,
+            )
+
+        samples = {
+            key[1]: len(value["first_pone_minus_first_dealer_total_points"])
+            for key, value in statistics.items()
+        }
+        self.assertEqual(samples, {card: 1 for card in sim.parse_cards("AH,9C")})
 
 
 if __name__ == "__main__":
