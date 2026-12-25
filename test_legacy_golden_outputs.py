@@ -17,11 +17,15 @@ timing figures in the simulator's performance lines and trailing newlines.
 
 Fixed defects:
 
-- #267: after the players swapped roles, nested simulation-based play,
-  simulation-based discard and the play coach received scores in the game's
-  original seat order. The fix changed cases B, C and E.
-- #268: play rollouts now start from hand-start scores so they count the
-  replayed starter and earlier pegging once. The fix changed cases B and E.
+- #267: in the second, fourth and later hands (where the players have swapped
+  roles), simulated discards, simulated play and their coaches now seed the
+  nested game in the current hand's pone-dealer order. Cases B, C and E
+  exercise the seat swap.
+- #268: automated play and the play coach seed rollouts before the cut so
+  replaying the starter and earlier plays counts heels and pegging once.
+  Cases B and E exercise play rollouts.
+- #269: discard rollouts can read position tallies. Only outer games update
+  them. The position-tally regressions check the shelf and its write count.
 
 README smoke-test coverage. Case names carry the README line number each
 command had when the suite was written (2026-11-26):
