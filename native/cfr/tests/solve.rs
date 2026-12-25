@@ -144,32 +144,28 @@ fn every_decision_keeps_learning_behind_plays_its_player_stops_making() {
     );
 }
 
-/// Raise `out` for each of `role`'s decisions under node `id` to the
-/// probability that the opponent's choices on this deal lead there.
-fn opponent_reach(
+/// Note each of `role`'s decisions under node `id` that this deal can reach:
+/// `true` while every way there takes an opponent play held at the floor.
+fn note_paths(
     menus: &Menus,
     tree: &Tree,
     id: u32,
     sigma: &[f64],
     role: u8,
-    reach: f64,
-    out: &mut [f64],
+    floored: bool,
+    out: &mut [Option<bool>],
 ) {
     if id & TAG != 0 {
         return;
     }
     let node = tree.node(menus, id);
     if node.actor == role {
-        out[node.info] = out[node.info].max(reach);
+        out[node.info] = Some(floored && out[node.info].unwrap_or(true));
     }
     for action in 0..node.width {
-        let next = if node.actor == role {
-            reach
-        } else {
-            reach * sigma[node.off + action]
-        };
+        let dropped = node.actor != role && sigma[node.off + action] <= MIN_PROBABILITY;
         let child = tree.edges[node.first + action];
-        opponent_reach(menus, tree, child, sigma, role, next, out);
+        note_paths(menus, tree, child, sigma, role, floored || dropped, out);
     }
 }
 
@@ -182,20 +178,19 @@ fn regrets_keep_updating_behind_plays_the_opponent_stops_making() {
     let menus = &small_game.menus;
     let mut solver = solve(&small_game, 2, 40);
     for role in 0..2u8 {
-        let mut reach = vec![0.0; menus.len()];
+        let mut paths = vec![None; menus.len()];
         for (&pone_hand, tree) in &small_game.trees {
             for dealer_hand in 0..1820 {
                 if small_game.chance[pone_hand * 1820 + dealer_hand] != 0 {
                     let root = tree.roots[dealer_hand];
-                    opponent_reach(menus, tree, root, &solver.sigma, role, 1.0, &mut reach);
+                    note_paths(menus, tree, root, &solver.sigma, role, false, &mut paths);
                 }
             }
         }
         let before = solver.regret.clone();
         solver.update(&game, &SmallTrees(&small_game.trees), role, 41);
         let moved = (0..menus.len())
-            // Reached, but by no deal with more than about one floored play.
-            .filter(|&i| reach[i] > 0.0 && reach[i] <= 1.5 * MIN_PROBABILITY)
+            .filter(|&i| paths[i] == Some(true))
             .filter(|&i| {
                 let off = menus.offset[i] as usize;
                 let row = off..off + usize::from(menus.width[i]);
