@@ -92,10 +92,13 @@ describe these two opponents only.
 
 ## Reproducing it
 
-Run the replay from `b10875a`, the commit that recorded it. The CFR bundle pins
+Commit `b10875a` recorded the run, so replay it from there. The CFR bundle pins
 the SHA-256 of `simulate_cribbage_games.py`, its fallback engine, and that file
-has changed since, so a later checkout stops with `Fallback identity differs
-from the current legacy engine`.
+has changed since. A checkout that includes #303 still loads the bundle, because
+it checks that the code the heuristic runs is the same in both files. A 40-pair
+run from such a checkout and one from `b10875a` wrote identical reports. A
+checkout with the changed file but without #303 refuses the bundle: `Fallback
+identity differs from the current legacy engine`.
 
 ```bash
 git checkout --detach b10875a15657fa6aece2fe3ad2473a222d15850f
@@ -165,4 +168,4 @@ python -m artifact_pipeline.bundle_fixed_play_inputs \
 
 Check that the printed `policy_manifest_sha256` equals the `policy.json`
 digest in the table. Use the rebuilt directory as `<bundle>` in the replay
-command, running it from `b10875a` as above with the same manifest pin.
+command above, with the same manifest pin.
