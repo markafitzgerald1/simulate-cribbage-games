@@ -65,7 +65,7 @@ impl<'a> Game<'a> {
         }
     }
 
-    fn weight(&self, pone_hand: usize, dealer_hand: usize) -> u64 {
+    pub(super) fn weight(&self, pone_hand: usize, dealer_hand: usize) -> u64 {
         self.chance[pone_hand * 1820 + dealer_hand]
     }
 
@@ -87,7 +87,7 @@ impl<'a> Game<'a> {
 
 /// The root of `dealer_hand`'s game in `tree`, which must exist: a missing
 /// root would otherwise read as a leaf. Every weighted deal is looked up here.
-fn root(tree: &Tree, dealer_hand: usize) -> u32 {
+pub(super) fn root(tree: &Tree, dealer_hand: usize) -> u32 {
     let id = tree.roots[dealer_hand];
     assert!(id != NIL, "Chance mismatch");
     id
