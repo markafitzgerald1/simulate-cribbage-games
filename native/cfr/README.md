@@ -83,6 +83,9 @@ Each part of the evidence lives in this repository:
   policy afterwards would give other costs. The code shares none of the
   certificate's, and the command refuses to write unless each seat's total
   equals the certificate's exact best response.
+- **Left on the table** (`left_on_table.rs`): on a small game, both seats'
+  positions, visits and losses are checked against a replay that never reads
+  the trees, with a judged policy that differs from the baseline.
 - **Determinism:** the numerical outputs (regrets, averages and so the policy)
   do not depend on the thread count (`bytes_do_not_depend_on_thread_count`);
   only the measured seconds in certificates and `curve.jsonl` vary between
@@ -130,6 +133,7 @@ and a re-pin and fresh certificates if the bytes change.
 | `driver.rs` | checkpoints, `policy-N.bin`, `certificate-N.json`, `policy.bin` |
 | `support.rs` | `support.bin` |
 | `values.rs` | `values.bin`, one `u16` per action in the policy's order; `values.json` binds it to its inputs |
+| `left_on_table.rs` | `left-on-table.json`, what a policy leaves on the table after plays a baseline never makes |
 
 The solve driver's behavior:
 
@@ -143,6 +147,53 @@ The solve driver's behavior:
 - **Resume checks the saved state.** It verifies the checkpoint's SHA-256
   digests and the inputs' identity: the prior plus the menu and tree
   digests. Files are flushed to disk before each rename.
+
+## Left on the table
+
+The measure for #305's goal, that the bot replies well to plays it never
+expects: after the new solve, at most half as much left on the table, on the
+full game, as before it. The definition was fixed before that solve.
+
+- **Baseline:** the policy published before #305, `policy.bin` of run
+  45322543914 (SHA-256 `647b3830...487395d`), on that run's prior
+  (`9e0a76fc...404c595`). It defines the player and the positions for both
+  measurements.
+- **Player:** with probability 0.1 plays one of its legal ranks chosen evenly,
+  and otherwise follows the baseline.
+- **Position:** a decision of the judged side that no deal with prior weight
+  reaches while its opponent follows the baseline.
+- **Loss:** the best card's value minus that of the judged policy's mix, each
+  card valued with the judged side best-responding afterwards to the player.
+- **Visits:** the prior and the player's plays, times a policy's probability
+  of its own earlier cards.
+- **The bar:** `per_visit_at_baseline`, the loss summed over visits divided by
+  the visits, both seats together, with the baseline's own earlier cards. It
+  is met when twice the new policy's figure is at most the baseline's,
+  compared unrounded: 0.15707857819545462 before, so at most
+  0.07853928909772731 after.
+
+`per_visit` is the same with the judged policy's own earlier cards, the
+average over the positions it really visits. It is reported, not the bar,
+because a policy can lower it without replying any better, by making its own
+cards lead less often to the positions where it replies badly. A position the
+baseline's own cards never lead to counts in `per_visit` only.
+`points_per_deal` is the judged policy's loss a deal against the player, not
+against a sound opponent. None of this measures exposure; the certificate
+does.
+
+The two spike figures below differ in one way: after the player's own plays the
+baseline never makes, they used the solver's last strategy, which a published
+policy does not keep, so here the player follows the baseline's stored row
+there too, mostly an even split.
+
+Run it on a folder holding `menus/` and `trees/`, first with the baseline as
+both policies, then with the new one:
+
+```sh
+cargo run --locked --release -- left-on-table --output cfr-work \
+  --policy published/policy.bin --policy published/policy.bin \
+  --prior published/prior.bin
+```
 
 ## Minimum probability
 

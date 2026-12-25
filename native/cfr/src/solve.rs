@@ -80,6 +80,14 @@ impl<'a> Game<'a> {
         self.chance[pone_hand * 1820 + dealer_hand]
     }
 
+    pub(super) fn chance(&self) -> &[u64] {
+        self.chance
+    }
+
+    pub(super) fn mass(&self) -> u64 {
+        self.mass
+    }
+
     /// Action-slot range of menu file `k`.
     fn slots(&self, file_index: usize) -> std::ops::Range<usize> {
         let menus = self.menus;
