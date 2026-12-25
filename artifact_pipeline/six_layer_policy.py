@@ -13,6 +13,7 @@ import random
 import struct
 from typing import Any, Mapping, TypeGuard, cast
 
+from artifact_pipeline.legacy_engine import has_current_heuristic
 from artifact_pipeline.pegging import (
     DEALER,
     ROLES,
@@ -88,8 +89,14 @@ def parse_manifest(data: bytes) -> dict[str, Any]:
     return document
 
 
-def verified_component(root: Path, spec: Mapping[str, Any]) -> Buffer:
-    """Map and hash the same open file; callers own the returned mapping."""
+def verified_component(
+    root: Path, spec: Mapping[str, Any], copy: bool = False
+) -> Buffer:
+    """Map and hash the same open file; callers own the returned mapping.
+
+    A mapping shows later writes to the file. With `copy` the hashed bytes are
+    the process's own instead, so nothing can change them.
+    """
     name, size, digest = spec.get("file"), spec.get("bytes"), spec.get("sha256")
     if (
         not isinstance(name, str)
@@ -107,9 +114,9 @@ def verified_component(root: Path, spec: Mapping[str, Any]) -> Buffer:
         raise ValueError("Invalid component size/digest")
     with (root / name).open("rb") as source:
         data: Buffer = (
-            mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ)
-            if source.seek(0, 2)
-            else b""
+            source.read()
+            if copy or not source.seek(0, 2)
+            else mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ)
         )
     if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
         close_component(data)
@@ -188,19 +195,20 @@ def _go_actor(actor: int, last: int, passed: set[int]) -> tuple[int, bool]:
 
 
 def _validate_fallback(fallback: Mapping[str, Any]) -> None:
-    legacy = Path(__file__).resolve().parent.parent / "simulate_cribbage_games.py"
-    expected = (
-        "legacy-heuristic-v1",
-        policy_fingerprint(LegacyHeuristicPolicy()),
-        hashlib.sha256(legacy.read_bytes()).hexdigest(),
-    )
-    actual = (
-        fallback.get("identity"),
-        fallback.get("fingerprint"),
-        fallback.get("source_sha256"),
-    )
-    if actual != expected:
-        raise ValueError("Fallback identity differs from the current legacy engine")
+    """Accept only a fallback that plays as this process's heuristic does."""
+    source = fallback.get("source_sha256")
+    for field, valid in (
+        ("identity", fallback.get("identity") == "legacy-heuristic-v1"),
+        (
+            "fingerprint",
+            fallback.get("fingerprint") == policy_fingerprint(LegacyHeuristicPolicy()),
+        ),
+        ("source_sha256", isinstance(source, str) and has_current_heuristic(source)),
+    ):
+        if not valid:
+            raise ValueError(
+                f"Fallback identity differs from the running legacy engine: {field}"
+            )
 
 
 def _validate_shapes(
@@ -268,7 +276,14 @@ class PolicyIndex:
 
 
 class SixLayerPolicy:
-    """Sample saved integer CDFs; decisions without stored rows use the heuristic."""
+    """Sample saved integer CDFs; decisions without stored rows use the heuristic.
+
+    With `rows_only` it reads the stored rows and refuses to choose a card. It
+    then needs no fallback, so it accepts a bundle made before the last edit to
+    the legacy engine, whose source the manifest pins. It also holds copies of
+    the files rather than mappings, about 0.5 GB for the full policy, so every
+    row it returns is from the bytes whose digests it checked.
+    """
 
     def __init__(
         self,
@@ -276,6 +291,7 @@ class SixLayerPolicy:
         cache_limit: int = 64,
         *,
         manifest_bytes: bytes | None = None,
+        rows_only: bool = False,
     ):
         if not _integer(cache_limit) or cache_limit < 1:
             raise ValueError("Menu cache limit must be a positive integer")
@@ -289,14 +305,16 @@ class SixLayerPolicy:
             or manifest.get("probability_denominator") != DENOMINATOR
         ):
             raise ValueError("Unsupported probability denominator")
-        _validate_fallback(manifest["fallback"])
+        if not rows_only:
+            _validate_fallback(manifest["fallback"])
+        self._rows_only = rows_only
         self._counts: Counter[tuple[str, str]] = Counter()
         self._cache: OrderedDict[int, Buffer] = OrderedDict()
         self._resources: ExitStack | None = None
         with ExitStack() as resources:
             self._buffers = {}
             for name in ("probabilities", "offsets", "support", "prior"):
-                data = verified_component(path.parent, manifest[name])
+                data = verified_component(path.parent, manifest[name], rows_only)
                 resources.callback(close_component, data)
                 self._buffers[name] = data
             menus, starts, actions = self._validate_menus(path.parent, manifest)
@@ -337,7 +355,7 @@ class SixLayerPolicy:
             starts.append(rows)
             if key not in menus:
                 continue
-            data = verified_component(root, menus[key])
+            data = verified_component(root, menus[key], self._rows_only)
             try:
                 if len(data) % MENU.size:
                     raise ValueError("Truncated menu record")
@@ -400,7 +418,9 @@ class SixLayerPolicy:
 
     def _menu(self, key: int) -> Buffer:
         if key not in self._cache:
-            data = verified_component(self._index.root, self._index.menus[key])
+            data = verified_component(
+                self._index.root, self._index.menus[key], self._rows_only
+            )
             if len(self._cache) == self._index.cache_limit:
                 close_component(self._cache.popitem(last=False)[1])
             self._cache[key] = data
@@ -411,6 +431,8 @@ class SixLayerPolicy:
         """Choose exactly one legal action without observing hidden cards."""
         if self._resources is None:
             raise RuntimeError("Six-layer policy is closed")
+        if self._rows_only:
+            raise RuntimeError("Six-layer policy was opened for its rows only")
         heuristic = LegacyHeuristicPolicy().select_rank(view, rng)
         legal = view.legal_ranks
         if len(legal) < 2:
@@ -467,6 +489,24 @@ class SixLayerPolicy:
             for index, record in enumerate(records)
         ]
 
+    def menu_slots(self, key: int) -> slice:
+        """Return where one menu's counts lie in the global action order.
+
+        Any other per-action array for this policy uses the same order. A
+        menu's rows are stored one after the other, which loading checked, so
+        the slice holds exactly `menu_rows(key)`'s actions, in its order.
+        """
+        if self._resources is None:
+            raise RuntimeError("Six-layer policy is closed")
+        first, end = self._index.starts[key : key + 2]
+        return slice(self._offset(first), self._offset(end))
+
+    def _offset(self, row: int) -> int:
+        """Return a global row's first action slot, or their total at the end."""
+        if row == self._index.starts[-1]:
+            return len(self._buffers["probabilities"]) // 2
+        return struct.unpack_from("<I", self._buffers["offsets"], row * 4)[0]
+
     def _lookup(
         self, view: PolicyView
     ) -> tuple[tuple[int, ...], tuple[int, ...], bool] | None:
@@ -498,21 +538,21 @@ class SixLayerPolicy:
     ) -> tuple[tuple[int, ...], bool]:
         """Read one menu record's counts and support flag by its global row."""
         row = self._index.starts[key] + index
-        offset = struct.unpack_from("<I", self._buffers["offsets"], row * 4)[0]
         weights = struct.unpack_from(
-            f"<{width}H", self._buffers["probabilities"], offset * 2
+            f"<{width}H", self._buffers["probabilities"], self._offset(row) * 2
         )
         mask = self._index.manifest["support"]["mask"]
         return weights, bool(self._buffers["support"][row] & mask)
 
     def close(self) -> None:
-        """Release all mappings, including the bounded own-hand menu cache."""
+        """Release all mappings and copies, and the bounded own-hand menu cache."""
         for data in self._cache.values():
             close_component(data)
         self._cache.clear()
         if self._resources is not None:
             self._resources.close()
             self._resources = None
+            self._buffers.clear()
 
     def __enter__(self) -> SixLayerPolicy:
         return self

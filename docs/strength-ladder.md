@@ -57,8 +57,10 @@ What the numbers say:
   bot follows it exactly. It does not show how much a person gains.
 
 The app-june player applies the app's current ranking to the tables it
-shipped in June 2026. The app's code then may have ranked keeps a little
-differently.
+shipped in June 2026. The app's June code (trainer commit 91d7bd7e) ranks the
+same way: with those tables, in a check outside the test suite, its values for
+all 30,000 keeps of 2,000 random deals matched to within 1e-14, and every keep
+the ladder chose was among its best.
 
 Next on this ladder (issue #263): discards that ignore the starter (E(h)
 before the cut) or treat the two discards as possible starters (E(h) over
@@ -143,7 +145,9 @@ holds the six-player cross table and
 [`strength-ladder-50000.json`](strength-ladder-50000.json) the pegging
 ladder. Each holds every match in both orientations: win rates as first pone
 and as first dealer, point and pegging margins, game length, pair outcomes,
-and the CFR policy's decision counts.
+and the CFR policy's decision counts. The cross table's report labels every
+player but random "app-table discards"; its `table_players` entries show that
+hand used no table and hand-crib only the crib table.
 
 | Pegging match | As first pone | As first dealer | Pegging margin | Won both / split / lost both |
 | --- | ---: | ---: | ---: | ---: |
@@ -168,11 +172,14 @@ random, again with no fallbacks.
 
 ## Reproducing them
 
-Run each replay from the commit that recorded it: `b10875a` for the pegging
+Replay each run from the commit that recorded it: `b10875a` for the pegging
 ladder and `d01923a` for the cross table. The CFR bundle pins the SHA-256 of
 `simulate_cribbage_games.py`, its fallback engine, and that file has changed
-since, so a later checkout stops with `Fallback identity differs from the
-current legacy engine`.
+since. A checkout that includes #303 still loads the bundle, because it checks
+that the code the heuristic runs is the same in both files. Small runs of both
+ladders (40 and 10 pairs) from such a checkout and from the recording commits
+wrote identical reports. A checkout with the changed file but without #303
+refuses the bundle: `Fallback identity differs from the current legacy engine`.
 
 The pegging ladder:
 
@@ -280,5 +287,4 @@ python -m artifact_pipeline.bundle_fixed_play_inputs \
 
 Check that the printed `policy_manifest_sha256` equals the `policy.json`
 digest in the table. Use the rebuilt directory as `<bundle>` in either replay
-command, running each from its recording commit as above, with the same
-manifest pin.
+command above, with the same manifest pin.

@@ -72,6 +72,12 @@ default skill for documentation and Python backend work.
     replace this gate. If review is unavailable or incomplete, report that
     status without claiming readiness. See `AGENTS.md`, "Pull Request Readiness".
 
+For fixed-play archive workflow changes, use the offline GitHub stub to
+exercise corrupt handoffs, release collisions and draft asset mismatches.
+The [archive runbook](../docs/fixed-play-archives.md) gives the read-only
+verification procedure for real source ZIPs. Dispatch and publication require
+the maintainer's approval.
+
 For pegging-policy shard publication changes, verify the pinned ZIP itself,
 the index inside it, and every indexed gzip digest. The release uses the ZIP
 as a single asset because the shard count exceeds GitHub's per-release limit.
@@ -137,7 +143,10 @@ simulate_cribbage_games.py` as a pre-push similarities gate and
 `python scripts/check_legacy_pylint_ratchet.py` as a pre-push and CI ratchet
 gate that fails on any pylint message beyond the committed baseline in
 `.pylint-legacy-baseline.json` (plain `pylint` on the legacy file remains
-advisory until #37). Artifact pipeline Python code must pass both
+advisory until #37). Coverage of the legacy file has its own floor in
+pre-push and CI; a pull request that adds legacy tests raises it (see the
+Immutable External Dependency section of `AGENTS.md`). Artifact pipeline Python
+code must pass both
 `pylint --persistent=n artifact_pipeline` and `flake8 artifact_pipeline`
 locally and in CI.
 
@@ -202,10 +211,13 @@ TypeScript with Python-generated golden tests.
 
 The [opening-lines contract](../docs/pegging-lines.md) retains observed thin
 cells with counts and null conditional moments. Dealer means include all
-responses to the opponent lead; modal frequency uses that lead's count. Observe
-actual policy selections without additional randomness, keep unrounded
+responses to the opponent lead. V2 reply counts must be positive integers that
+sum to the lead's sample size. Validate individual saved counts before taking
+their sum, since booleans and floats can otherwise pass an integer total check.
+Observe actual policy selections without additional randomness, keep unrounded
 checkpoint moments, and validate exact client-byte digest pairing before use.
-Publish this companion in the same release call as its means.
+Re-export from the saved measurement and keep #289 as a prerequisite for v2
+publication with its paired assets.
 
 Publication rounding must normalize signed zero without altering checkpoint
 moments. Test modes where count and rank disagree, leads observed out of order,

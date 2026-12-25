@@ -67,7 +67,7 @@ Mozilla Public License 2.0. See `LICENSE` for details.
 - Run pre-commit hooks: `pre-commit run --all-files` (the Rust hooks need the
   toolchain from `native/cfr/README.md`)
 - Check for type errors: `mypy simulate_cribbage_games.py`
-- Run unit tests, generate machine parseable test coverage info (can be used in the Visual Studio Code Coverage Gutters extension, for example) and ensure that the unit test code coverage percentage has not decreased: `coverage run && coverage xml && coverage report`
+- Run unit tests, generate machine parseable test coverage info (can be used in the Visual Studio Code Coverage Gutters extension, for example) and ensure that the unit test code coverage percentage has not dropped below its floor: `coverage run && coverage xml && coverage report`. Pre-push and CI also hold `simulate_cribbage_games.py` alone to its own floor, set in `.coveragerc-legacy`: `coverage report --rcfile=.coveragerc-legacy`
 - Run exact analytical artifact-pipeline integration tests when changing
   analytical discard-policy math: `coverage run -m unittest discover
   artifact_pipeline && coverage run --append
@@ -149,12 +149,14 @@ Mozilla Public License 2.0. See `LICENSE` for details.
 
 ## Artifact Pipeline
 
-Expected-play generation also writes the compact
-[first-exchange lines companion](docs/pegging-lines.md), describing the same
-frozen policy as the play means and paired to their exact bytes. Observed thin
-cells retain counts with null conditional mean/SE; missing data is unavailable,
-never zero. Generation prints its minified and gzip sizes. The workflow
-publishes it beside the means in the same rolling-release call.
+Expected-play generation writes a compact
+[first-exchange lines companion](docs/pegging-lines.md) paired to the exact play
+means bytes. The original filename carries v1 with the modal Dealer reply.
+The generation workflow also stages `expected_play_points.lines-v2.json` with
+every observed reply count. Both schemas retain counts for thin leads with null
+conditional mean and SE. The exporter reports minified and deterministic gzip
+sizes. The lines contract documents the offline re-export and the #289 release
+prerequisite.
 
 The experimental shared-rank crib decomposition is isolated in
 `artifact_pipeline/crib_decomposition.py`. It is an opt-in library for the
@@ -671,7 +673,6 @@ behavior.
 
 ## Current known bugs
 
-- 2023-02-12T17:37-05: `python simulate_cribbage_games.py --first-dealer-dealt-cards 9♦,T♠,7♦,5♥,J♥,A♥ --first-dealer-kept-cards T♠,5♥,J♥,A♥ --initial-play-actions K♥ --select-each-post-initial-play --hide-first-pone-hands --hide-first-dealer-hands --hide-play-actions --game-count 20000 --games-per-update 2000 --initial-pone-score 118 --initial-dealer-score 119` indicates that J♥ is the best play with expected game points of -0.33725 ± 0.08178 and 5♥ is the worst play with expected game points of -1.00000 ± 0.00000 when 5♥ would in fact immediately win for first dealer and should be _preferred_!
 - Long program executions using the current position and dealer to end of game results database tend to hang after 1-4 hours of execution. This occurs even then winpty is not used to run python. This also occurs when the tally database is opened in read-only mode by multiple processes ([which is safe](https://docs.python.org/3/library/shelve.html#restrictions)). This does _not_ happen if the current position and dealer to end of game results database is _not_ in use. Perhaps it does _not_ happen when only _one_ process is accessing the dealer-position-results shelf?
 
 ## Current possible bugs
@@ -757,6 +758,7 @@ behavior.
 ## Fixed past product bugs
 
 - 2026-11-27: Runs with `--process-count` greater than 1 crashed with `TypeError: 'in <string>' requires string as left operand, not tuple` and then never exited when the tally shelf was empty, which is the state the setup step above creates. The `__main__` block located the open shelf in the tuple of worker arguments with its `.index()` method, which compares by equality, and an empty shelf equals the empty statistics dictionary that comes before it, so the statistics dictionary was replaced by the shelf's path. The first worker to report its statistics raised while holding the statistics lock, leaving the other workers blocked and the parent waiting for them. The shelf is now located by identity, and `test_legacy_multiprocess.py` runs two workers against an empty shelf ([#278](https://github.com/markafitzgerald1/simulate-cribbage-games/issues/278)).
+- 2023-02-12T17:37-05: `python simulate_cribbage_games.py --first-dealer-dealt-cards 9♦,T♠,7♦,5♥,J♥,A♥ --first-dealer-kept-cards T♠,5♥,J♥,A♥ --initial-play-actions K♥ --select-each-post-initial-play --hide-first-pone-hands --hide-first-dealer-hands --hide-play-actions --game-count 20000 --games-per-update 2000 --initial-pone-score 118 --initial-dealer-score 119` was reported as rating 5♥, an immediate first-dealer win, the worst play at -1.00000 ± 0.00000 game points. That output was correct: the coach prints first pone minus first dealer and lists the deciding seat's best option last, so -1 is first dealer's best result. The report led to a real bug, fixed in [#267](https://github.com/markafitzgerald1/simulate-cribbage-games/issues/267): simulation-based play and discard passed swapped scores to their nested simulations in odd hands.
 - 2021-07-08T00:08-04: Runs with `--process-count` greater than 1 crashed with `TypeError: cannot pickle '_gdbm.gdbm' object`, because the open tally shelf was passed to the worker processes. Workers now receive the shelf's path and open it themselves ([#153](https://github.com/markafitzgerald1/simulate-cribbage-games/pull/153), 2026-09-24).
 - 'Go' `PlayActionComponents`s render with a `false` class where no class should be in the HTML Element.
 - 'Go' `VisibleHandCard`s render lower than non-'Go' `VisibleHandCard`s in Firefox 89.0.2 but not in Safari 14.1.1 or Chrome 91.0.4472.114 (arm).
@@ -828,7 +830,10 @@ coverage report --fail-under=100 -m --include='artifact_pipeline/*,scripts/check
 The play workflow also runs this synthetic fixture on applicable pull requests.
 The manual workflow `.github/workflows/measure-fixed-play.yml` measures the
 table from the committed input pins and publishes nothing; dispatching it needs
-the maintainer's approval.
+the maintainer's approval. Select `input_source: archive` to read the pinned
+bundle from its retained release after the Actions artifact expires.
+See [the fixed-play archive runbook](docs/fixed-play-archives.md) for the
+separately approved bundle and CFR solve archives.
 The manual workflow `.github/workflows/publish-fixed-play.yml` publishes one
 finished measurement run, named in the workflow, without measuring again. It
 attaches only the bytes pinned in

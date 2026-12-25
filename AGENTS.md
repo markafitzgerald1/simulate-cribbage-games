@@ -266,6 +266,7 @@ Python validation set before marking work ready for review:
 coverage run
 coverage xml
 coverage report
+coverage report --rcfile=.coveragerc-legacy
 coverage run -m unittest discover artifact_pipeline
 coverage run --append scripts/run_slow_analytical_tests.py
 coverage run --append -m unittest test_fixed_play_release test_check_legacy_pylint_ratchet
@@ -370,7 +371,10 @@ was over ten times slower. Splitting work over child processes avoids the
 contention too, which is why the menus test runs four. Keep nextest configured
 by its command only, because a `.config/nextest.toml` default filter narrows a
 run whose command looks complete. Line coverage counts a line that holds only a
-`?` error branch as missed, so keep each `?` on a line that also runs when the call succeeds. The generator's outputs are pinned by
+`?` error branch as missed, so keep each `?` on a line that also runs when the call succeeds. A generic function is
+compiled separately for each set of concrete types, and every closure has its
+own type. The gate passes only if one of those copies runs every line, so keep
+a generic function's branches in plain functions that it calls. The generator's outputs are pinned by
 digest, so a change that reorders a floating-point sum, or lets a sum cross
 threads, is a behavior change even when every test passes: it can alter the
 policy's low bits, so it needs the full-size check, and a re-pin and fresh
@@ -443,6 +447,16 @@ documentation, or new modules around the legacy file. If a direct edit is
 explicitly requested, keep it minimal, explain why no safer boundary exists, and
 run the full Python validation set.
 
+Nested simulations started by `play_based_on_simulation` and
+`player_select_kept_cards_based_on_simulation` seat the current hand's pone as
+nested first pone. Pass the parent's scores in current-hand order using
+`pone_is_parent_game_first_pone`. Before the seat-flip fix, odd hands received
+swapped scores.
+
+A play rollout replays the cut and the plays so far, so pass it the scores
+from the start of the hand. The live score counts those points twice, which can
+end a rollout before it tries its candidate and so rank an illegal card.
+
 `test_legacy_golden_outputs.py` compares normalized output exactly for any
 legacy edit. Its golden files record current behavior, known bugs included, so a
 golden is never evidence of correctness: assert correct cribbage behavior in
@@ -453,10 +467,47 @@ expected to change, after showing that every other case still matches. The two
 README commands with `--process-count 2` run with one process in this suite,
 which leaves multi-process paths uncovered.
 
+Inserting lines into the legacy file shifts the pylint ratchet's line-keyed
+baseline. Confirm that the message multiset (symbol, object, column) is
+unchanged, report any increase in an `(actual/limit)` count, and get the
+maintainer's approval before running `--refresh`.
+
+The default suite has two coverage floors, both ratchets: the total in
+`.coveragerc` and the legacy file's own in `.coveragerc-legacy`, which pre-push
+and the `legacy-tests` CI job report with `--rcfile`. Coverage.py holds one
+`fail_under` per configuration file, hence the second file. A pull request that
+adds legacy tests raises both floors to the measured value, rounded down.
+Coverage.py compares each floor with the run's combined line and branch
+percentage rounded to a whole number. Much legacy coverage is incidental: tests
+that play whole hands execute code they never assert. Read the floor as code
+executed, not code tested, and use per-test coverage contexts or mutation
+testing to tell them apart.
+
 Near the end of this section, observe these boundaries: agents must never
 attempt to format, lint, refactor, reorganize, modernize, or mechanically clean
 up `simulate_cribbage_games.py`. Do not run auto-formatters or bulk lint fixes
 over that file.
+
+A pinned CFR bundle names the SHA-256 of the legacy file it was made with, so
+every edit to that file, however unrelated, would stop the bundle from loading.
+Name the replaced version in `OLDER_LEGACY_SOURCES` in
+`artifact_pipeline/legacy_engine.py` if an approved bundle still pins it, and
+store its bytes under `artifact_pipeline/legacy_sources/` as `<sha256>.py.gz`.
+The loader then requires the parsed code an import runs, and every function the
+pegging heuristic reaches by name, to be the same in both files. Parse bytes,
+not decoded text, because a declared encoding can turn a comment into code.
+Running both on sampled states is not enough by itself: a changed tie between
+long runs got past 200,000 of them. If the code differs, the bundle needs
+rebuilding and a new approval; never drop the check. A bundle's hash can name
+an older file, so anything that must notice a change in the running heuristic,
+such as a checkpoint, has to identify the code that runs. A hash of the file on
+disk does not: an import can find another copy first or use stale bytecode, and
+the file can change after the import. So pipeline code gets the simulator only
+from `legacy_engine.py`, which reads the file once and runs, hashes and
+compares those bytes. The pipeline's own modules are still imported in the
+ordinary way, so a digest of their files must also check that their cached
+bytecode is what the source compiles to. A shell with bytecode writing turned
+off hides such bugs, so a test of one must write the bytecode itself.
 
 When artifact-pipeline comparisons call into `simulate_cribbage_games.py`, first
 add focused coverage for every legacy function, class, constant, and execution
@@ -670,10 +721,12 @@ default.
 The expected-play pipeline is separate from the expected-crib pipeline.
 Its [opening-lines companion](docs/pegging-lines.md) observes the first two
 actual selections in the final frozen-policy measurement simulations. Dealer
-delta means condition on the opponent lead, including every response; modal
-response frequency uses that lead's count. Retain thin cells with counts and
-null mean/SE, and hash exact client means bytes. Published rounded SEs are not
-checkpoint moments. Keep the companion in the same release publication call.
+delta means condition on the opponent lead, including every response. V1 keeps
+the modal reply. V2 exports all observed reply counts in rank order and checks
+that they sum to that lead's count. Retain thin cells with counts and null
+mean/SE, and hash exact client means bytes. Published rounded SEs are not
+checkpoint moments. The generation job stages both schemas. Follow the lines
+contract and the #289 prerequisite before publishing v2 with its paired assets.
 
 `generate_play_table.py` uses the analytical `E(h +/- c)` solution as its
 initial discard policy, trains a rank-only hidden-information pegging policy by
@@ -849,6 +902,13 @@ fails with the check only if bash fails a pipeline on any stage, which Actions
 sets up only when a step names its shell, so that workflow names `bash` as
 its default shell.
 
+`archive-fixed-play-inputs.yml` retains the original Actions ZIPs under distinct
+tags. It checks the ZIP digest before inspecting a member and verifies draft
+asset digests before publication. A missing environment would bypass approval,
+so the read-only job checks protection before the writer can start. Release
+downloads for measurement check the committed ZIP digest before extraction.
+See the [archive runbook](docs/fixed-play-archives.md) for approval and recovery.
+
 `measure-fixed-play.yml` measures the play table from those pins under the same
 manual, main-only, first-attempt guards, with the approval input `measure`.
 `publish-fixed-play.yml` then publishes one finished run, with the approval
@@ -895,7 +955,9 @@ hand, and check both the capped score and the full pegging total. A test of
 crib scoring must use cards where the rule matters, such as a four-card crib
 flush whose starter is of another suit. Keep the legacy adapter import lazy,
 since importing the simulator opens its SQLite cache in the caller's working
-directory.
+directory. The ladder's command line is an exception: importing
+`strength_ladder.py` loads the simulator through `generate_play_table.py`, so
+even `--help` opens that cache and its workers fork with the simulator loaded.
 
 A match (`artifact_pipeline/ladder_match.py`) plays deal pairs: two games on
 one pair seed with the seats swapped. Its standard error is the spread of the
@@ -909,6 +971,8 @@ in either order (Mark's choice, 2026-11-27). Distinct matches draw independent
 deal pairs, so variances add when summing their estimates. Mirrored win rates
 sum to one with zero variance because they use the same observations. Adding
 or removing a rung leaves estimates for the other matches unchanged.
+Do not start the match tests with `&` from a script: a non-interactive shell
+makes such jobs ignore SIGINT, so the interrupt tests fail for no real reason.
 Fork workers to inherit CFR policies' memory maps and give each worker a
 contiguous range of pairs. Read a worker's private temporary result file
 after it exits successfully. A worker killed partway through a write can
@@ -1142,17 +1206,33 @@ Artifact-only discovery replaces the default coverage data. Append the root
 release acceptance and legacy ratchet tests before the combined local threshold;
 CI combines their default-suite data with artifact data instead.
 
-The six-layer manifest pins the SHA-256 of the whole
-`simulate_cribbage_games.py` as its fallback engine's identity, so any edit to
-that file, even in its `__main__` block, makes every earlier bundle fail to
-load. A published replay must name the commit to run it from. Using a pinned
-bundle after such an edit needs a rebuilt and re-approved bundle.
+A published replay must name the commit that recorded it. A bundle pins the
+legacy file it was made with, and another checkout loads it only while it has
+that file or accepts it as an older source (Immutable External Dependency).
 
 Browser policy shards ([their format](docs/policy-shards.md)) read rows only
 through `SixLayerPolicy.menu_rows`, the one place that maps a menu record to
-its global row, offset and support byte; do not re-derive that mapping in
-another module. The export keeps every row, including those the seat's own
-zero-count actions cannot reach: the app's review needs a row after a player
-leaves the policy, and the app must replay the solver's event rules exactly,
-since a history recorded differently finds no row. The trainer checked its
-port by enumerating every feasible opponent keep for real shards.
+its global row, offset and support byte, and find a menu's part of any other
+per-action array through its `menu_slots`; do not re-derive that mapping in
+another module. Their values are best responses to the policy, never the
+policy's own continuation, and measure pegging margin, own points minus the
+opponent's. A digest taken before and after a long computation does not prove
+which bytes it used, because a file can change and be put back between them:
+hash the bytes as they are read, or work from a copy. The solver weights its
+stored average by the player's own earlier choices, so after a card the policy
+never makes the rows are mostly even splits, and following them would charge
+that card for coin-flip play later. For the same reason never read an even
+split there as the solver's advice. A reached decision's payoffs can all be
+zero, so record reach separately from payoff. Measure the largest real value
+before fixing a stored number's width, and stop rather than clamp above it: a
+draft that capped costs at one byte's 2.54 points hid 5% of them. Keep `native/cfr/src/values.rs`
+apart from the certificate's code: the equality of their totals is evidence
+only while they are two computations. That total needs the four-of-a-kind
+hands, which have no rows, and Dealer's bound has the opposite sign. The
+exporter opens the bundle with `rows_only`, because the manifest pins the
+legacy engine's source and a later edit to that file could otherwise block an
+export that has no fallback. The export keeps every row, including those the
+seat's own zero-count actions cannot reach: the app's review needs a row after
+a player leaves the policy, and the app must replay the solver's event rules
+exactly, since a history recorded differently finds no row. The trainer checked
+its port by enumerating every feasible opponent keep for real shards.
