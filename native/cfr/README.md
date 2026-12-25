@@ -144,6 +144,65 @@ The solve driver's behavior:
   digests and the inputs' identity: the prior plus the menu and tree
   digests. Files are flushed to disk before each rename.
 
+## Minimum probability
+
+While solving, every legal action is played with at least 0.0001
+(`MIN_PROBABILITY` in `solve.rs`), and regret matching runs on the strategy
+before that floor (#305). The floor is a tenth of one of the policy's 1,000
+units, so rounding drops almost all of it from the policy, and the certificate
+measures the rounded policy as before.
+
+Without it, a play can reach zero probability. A decision behind it then gets
+no further regret updates if every opponent hand that could lead there gives
+that play zero, since a decision learns from deals weighted by the opponent's
+earlier choices. The player's own later decisions get no further average
+weight, since the average is weighted by the player's own choices. With
+the floor both continue, but with far less weight than before the play was
+dropped, so what was gathered earlier can still dominate: expect a partial
+gain. The table shows the measured effect on replies to the opponent's
+unexpected play; how much comes from which of the two has not been separated.
+
+Measured on 2026-12-23 with a harness that is not in this repository. A small
+game keeps some hands per seat, drawn from the prior without replacement in
+proportion to their weight (SplitMix64 seeds 1, 2 and 3 for 40 hands, 4 for
+120), with every deal between them at its prior weight. Both solvers are
+judged against the same baseline, the previous solver's policy. The player
+picks a random card with probability 0.1 and otherwise follows the baseline,
+using the last iteration's strategy after the player's own plays the baseline
+never makes. "Left on the table" is an average over the judged policy's
+positions that the baseline opponent, before any random card, leads to with
+probability zero. At each it is the value of the best card minus that of the
+policy's row, each card valued with the judged side best-responding afterwards
+to that same player, whose strategy is fixed. The average weights a position
+by the deals and player's cards that reach it times the judged policy's own
+earlier choices, over both seats, and divides by the total of those weights, so
+each policy is averaged over the positions it visits itself. The
+prior was regenerated locally, not the published bundle's.
+
+| 128 iterations | Before | With the floor |
+| --- | --- | --- |
+| Left on the table, points | 0.21 to 0.26 | 0.055 to 0.072 |
+| Exposure, points | 0.0011 to 0.0019 | 0.0010 to 0.0014 |
+
+In the one game run to 512 iterations these were 0.251 to 0.099 and 0.0002 to
+0.0003. Small games have far fewer opponent hands than the full game, so use
+these to compare the two solvers, not to predict full-size figures.
+
+A published policy keeps its old rows until the whole chain is run again:
+solve, bundle, input pins, play-table measurement, release, then the policy
+shards. The publication needs a documentation change with it, to what the
+[shard contract](../../docs/policy-shards.md) says of the published bundle and
+its sizes and costs. Each dispatch and publication needs the maintainer's
+approval. The last solve job under version 2 took 50 minutes. The floor makes
+the walk visit every branch, about four times as many nodes with 300 hands a
+seat at iteration 32. The processor time ratio rose with game size: 1.1 to 1.6
+times with 40 or 120 hands a seat, and 2.3 times with 300, timed on a busy
+machine. Expect about one and a quarter to one and three quarter hours for 128
+iterations, an extrapolation from those timings, which is within the first
+job's budget. The full-size solve has not been run with the floor, so its
+convergence iteration, memory and exposure are unmeasured, as is the loss after
+never-made plays on the full game. A checkpoint from version 2 is refused.
+
 ## Parallelism without changing bytes
 
 Every floating-point accumulator receives its terms in the serial order,

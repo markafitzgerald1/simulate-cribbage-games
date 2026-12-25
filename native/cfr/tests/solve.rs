@@ -6,7 +6,10 @@ mod common;
 
 use cfr_inputs::driver::{self, Outcome};
 use cfr_inputs::game::State;
-use cfr_inputs::solve::{Certificate, Game, MASS_LIMIT, POLICY_UNITS, Solver, certificate};
+use cfr_inputs::solve::{
+    Certificate, Game, MASS_LIMIT, MIN_PROBABILITY, POLICY_UNITS, Solver, certificate,
+};
+use cfr_inputs::trees::{Menus, TAG, Tree};
 use common::{
     DEALERS, PONES, Small, SmallTrees, bits, build_game, decides, info_of, matched, small, solve,
 };
@@ -97,6 +100,134 @@ fn certificate_joint_value_matches_a_direct_replay() {
     // Each player's best response does at least as well as the policy itself.
     assert!(exact.upper * i128::from(POLICY_UNITS).pow(3) >= exact.joint);
     assert!(exact.lower * i128::from(POLICY_UNITS).pow(3) <= exact.joint);
+}
+
+/// The answers after a play the player stops making must keep gathering
+/// weight: without the floor their average stays where early iterations left
+/// it, or empty.
+#[test]
+fn every_decision_keeps_learning_behind_plays_its_player_stops_making() {
+    let small_game = small();
+    let menus = &small_game.menus;
+    let before = solve(&small_game, 2, 40);
+    let after = solve(&small_game, 2, 41);
+    let policy = after.rounded(&small_game.game());
+    let (mut abandoned, mut decided) = (0, 0);
+    for i in 0..menus.len() {
+        let off = menus.offset[i] as usize;
+        let slots = off..off + usize::from(menus.width[i]);
+        assert!(
+            before.sigma[slots.clone()]
+                .iter()
+                .all(|&probability| probability >= MIN_PROBABILITY),
+            "menu {i}"
+        );
+        if menus.parent[i] == u32::MAX {
+            continue;
+        }
+        let parent = menus.offset[menus.parent[i] as usize] as usize;
+        if before.sigma[parent + usize::from(menus.parent_action[i])] > 2.0 * MIN_PROBABILITY {
+            continue;
+        }
+        abandoned += 1;
+        let total = |solver: &Solver| solver.average[slots.clone()].iter().sum::<f64>();
+        assert!(total(&after) > total(&before), "menu {i}");
+        if policy[parent + usize::from(menus.parent_action[i])] == 0 {
+            decided += usize::from(policy[slots].iter().any(|&units| units >= 900));
+        }
+    }
+    assert!(abandoned > 0, "the solve must abandon some plays");
+    // The learned preference must reach the policy, not only the average.
+    assert!(
+        decided > 0,
+        "no answer to a play the policy never makes is decided"
+    );
+}
+
+/// Note each of `role`'s decisions under node `id` that this deal can reach:
+/// `true` while every way there takes an opponent play held at the floor.
+fn note_paths(
+    menus: &Menus,
+    tree: &Tree,
+    id: u32,
+    sigma: &[f64],
+    role: u8,
+    floored: bool,
+    out: &mut [Option<bool>],
+) {
+    if id & TAG != 0 {
+        return;
+    }
+    let node = tree.node(menus, id);
+    if node.actor == role {
+        out[node.info] = Some(floored && out[node.info].unwrap_or(true));
+    }
+    for action in 0..node.width {
+        let dropped = node.actor != role && sigma[node.off + action] <= MIN_PROBABILITY;
+        let child = tree.edges[node.first + action];
+        note_paths(menus, tree, child, sigma, role, floored || dropped, out);
+    }
+}
+
+/// Replies to a play the opponent stops making must keep learning. A walk that
+/// skipped plays held at the floor would leave their regrets as they were.
+#[test]
+fn regrets_keep_updating_behind_plays_the_opponent_stops_making() {
+    let small_game = small();
+    let game = small_game.game();
+    let menus = &small_game.menus;
+    let mut solver = solve(&small_game, 2, 40);
+    for role in 0..2u8 {
+        let mut paths = vec![None; menus.len()];
+        for (&pone_hand, tree) in &small_game.trees {
+            for dealer_hand in 0..1820 {
+                if small_game.chance[pone_hand * 1820 + dealer_hand] != 0 {
+                    let root = tree.roots[dealer_hand];
+                    note_paths(menus, tree, root, &solver.sigma, role, false, &mut paths);
+                }
+            }
+        }
+        let before = solver.regret.clone();
+        solver.update(&game, &SmallTrees(&small_game.trees), role, 41);
+        let moved = (0..menus.len())
+            .filter(|&i| paths[i] == Some(true))
+            .filter(|&i| {
+                let off = menus.offset[i] as usize;
+                let row = off..off + usize::from(menus.width[i]);
+                before[row.clone()] != solver.regret[row]
+            })
+            .count();
+        assert!(
+            moved > 0,
+            "role {role} learned nothing behind dropped plays"
+        );
+    }
+}
+
+/// Regret matching runs on the strategy before the floor, so a row whose regret
+/// favors a single action compares that action with itself and leaves its
+/// regret alone. Measuring against the floored strategy would move it.
+#[test]
+fn a_rows_sole_favorite_keeps_its_regret() {
+    let small_game = small();
+    let game = small_game.game();
+    let menus = &small_game.menus;
+    let mut solver = solve(&small_game, 2, 12);
+    let before = solver.regret.clone();
+    solver.update(&game, &SmallTrees(&small_game.trees), 0, 13);
+    let mut favorites = 0;
+    for i in 0..menus.starts[1820] as usize {
+        let off = menus.offset[i] as usize;
+        let row = &before[off..off + usize::from(menus.width[i])];
+        let mut positive = (0..row.len()).filter(|&action| row[action] > 0.0);
+        let (Some(action), None) = (positive.next(), positive.next()) else {
+            continue;
+        };
+        favorites += 1;
+        let change = (solver.regret[off + action] - row[action]).abs();
+        assert!(change <= 1e-12, "menu {i} moved by {change}");
+    }
+    assert!(favorites > 0, "some row must have a sole favorite");
 }
 
 #[test]
@@ -333,8 +464,8 @@ fn assert_same_files(first_dir: &Path, second_dir: &Path, names: &[&str]) {
 #[test]
 #[ignore = "slow (13-45 s), not broken: CI always runs it; locally run cargo test --release -- --include-ignored"]
 fn a_paused_and_resumed_solve_matches_an_uninterrupted_one() {
-    // This game first meets the 0.001 target between iterations 64 and 128,
-    // so an uninterrupted run converges at the scheduled 128. A driver that
+    // This game first meets the 0.001 target between the scheduled
+    // iterations 32 and 128, so an uninterrupted run converges at 128. A driver that
     // certified whenever it paused would stop at an earlier, unscheduled
     // iteration with a different policy.
     let small_game = small();
@@ -511,11 +642,11 @@ fn small_game_arithmetic_is_pinned() {
     };
     assert_eq!(
         digest(&solver.regret),
-        "2631fcb0bf9854636d4098f9c70aa0bfb8f8ae42debed5d7b77763be5415c066"
+        "7e73a0e946da0dbb2e73edeacd2e7d09bc69ad5e8149f7b5414dce0ffdcb8a4c"
     );
     assert_eq!(
         digest(&solver.average),
-        "78c5a2e1ef7f015324e217a398028515f3ce277924f6d88de44de1f5e00636b3"
+        "35562929443f6f42a6c0bca430bc5b2f949952e746c41a51f40b14d9bb300363"
     );
 }
 

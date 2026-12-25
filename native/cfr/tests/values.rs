@@ -255,5 +255,7 @@ fn costs_differ_from_following_the_policy_afterwards() {
     let values = play_values(&game, &SmallTrees(&small_game.trees), &policy);
     let (seen, _) = replayed(&small_game, &policy, After::Policy);
     let (wrong, _) = compare(&small_game, &values, &seen);
-    assert!(wrong >= 50, "only {wrong} of {}", seen.len());
+    // 29 of 404 differ. Before the solver's probability floor the policy's
+    // later replies were worse, so at least 50 did.
+    assert!(wrong >= 20, "only {wrong} of {}", seen.len());
 }

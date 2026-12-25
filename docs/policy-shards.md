@@ -119,7 +119,11 @@ Every row with the support flag has a value for every legal card, and no other
 row has any. That includes rows after a card the policy never makes, where the
 stored counts are mostly an even split: the solver weights its average by the
 player's own earlier choices, and stores an even split where those weights
-total zero. The counts alone cannot tell such a row from a trained one, because
+total zero. The published bundle was solved without the minimum probability
+that the solver now applies
+([why](../native/cfr/README.md#minimum-probability)); how many even splits
+a new full-size bundle keeps has not been measured, and the values would still
+be the measure to show. The counts alone cannot tell such a row from a trained one, because
 a zero count can also be a small chance rounded away. After a card with a zero
 count a reader should show the values, not the counts. A cost does not assume
 the player follows the policy afterwards, because that would charge the card

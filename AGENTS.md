@@ -1171,7 +1171,16 @@ hash the bytes as they are read, or work from a copy. The solver weights its
 stored average by the player's own earlier choices, so after a card the policy
 never makes the rows are mostly even splits, and following them would charge
 that card for coin-flip play later. For the same reason never read an even
-split there as the solver's advice. A reached decision's payoffs can all be
+split there as the solver's advice. The solve plays every
+action with at least `MIN_PROBABILITY` (0.0001), with regret matching on the
+strategy before the floor, so the walk skips no zero-probability branch. It keeps
+both regret updates for the opponent's replies and the player's own average
+weight going behind a dropped play, but with little weight, so earlier values
+can still dominate. Policies
+published before solver version 3 lack the floor. The floor moves ordinary decisions slightly too,
+but what it is for shows after plays a policy never makes, which exposure
+barely measures, so evaluate those separately, from the same baseline player
+for both solvers. A reached decision's payoffs can all be
 zero, so record reach separately from payoff. Measure the largest real value
 before fixing a stored number's width, and stop rather than clamp above it: a
 draft that capped costs at one byte's 2.54 points hid 5% of them. Keep `native/cfr/src/values.rs`
