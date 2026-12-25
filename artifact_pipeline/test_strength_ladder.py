@@ -888,7 +888,7 @@ class TestRulePlayers(unittest.TestCase):
         args = parse_args([*argv, "--rungs", "random,old,h48,hand"])
         # The hash of the bytes that run, not of the file as it is by now.
         running = patch("artifact_pipeline.strength_ladder.LEGACY_SHA256", "f" * 64)
-        with ExitStack() as stack, running:
+        with running, ExitStack() as stack:
             players, provenance = build_players(args, stack)
         old, h48 = players[1], players[2]
         self.assertIs(old.discard_rule, RULES["legacy-default"])
