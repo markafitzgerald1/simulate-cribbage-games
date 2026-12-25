@@ -17,9 +17,9 @@
 //!   cards there.
 //!
 //! Losses are summed over visits and divided by the visits, both seats
-//! together. #305's bar uses the baseline's probabilities for the judged
-//! side's own earlier cards, which weights two policies identically
-//! (`per_visit_at_baseline`); `per_visit` uses the judged policy's.
+//! together. `per_visit_at_baseline` uses the baseline's probabilities for the
+//! judged side's own earlier cards, which weights two policies identically,
+//! and `per_visit` the judged policy's. #305's bar needs both halved.
 //!
 //! Card values are exact integers; only the final sums are floating point,
 //! added serially in menu order.
@@ -75,7 +75,7 @@ impl Seat {
         ratio(self.lost, self.visits)
     }
 
-    /// The same with the baseline's own earlier cards: #305's bar.
+    /// The same with the baseline's own earlier cards.
     pub fn per_visit_at_baseline(&self) -> f64 {
         ratio(self.lost_at_baseline, self.visits_at_baseline)
     }

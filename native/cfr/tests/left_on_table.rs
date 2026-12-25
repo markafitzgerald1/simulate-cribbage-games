@@ -180,6 +180,17 @@ fn what_is_left_matches_a_replay() {
         let found = left_on_table(&game, &trees, &baseline, judged);
         let expected = replayed(&small_game, &baseline, judged);
         assert!(expected[0].lost + expected[1].lost > 0.0);
+        let [pone, dealer] = expected;
+        let both = found[0] + found[1];
+        close(
+            both.per_visit(),
+            (pone.lost + dealer.lost) / (pone.visits + dealer.visits),
+        );
+        close(
+            both.per_visit_at_baseline(),
+            (pone.lost_at_baseline + dealer.lost_at_baseline)
+                / (pone.visits_at_baseline + dealer.visits_at_baseline),
+        );
         for (seat, oracle) in found.iter().zip(&expected) {
             assert_eq!(seat.positions, oracle.positions);
             assert!(seat.positions > 0 && seat.visits > 0.0, "{seat:?}");

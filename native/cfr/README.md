@@ -166,17 +166,22 @@ full game, as before it. The definition was fixed before that solve.
   card valued with the judged side best-responding afterwards to the player.
 - **Visits:** the prior and the player's plays, times a policy's probability
   of its own earlier cards.
-- **The bar:** `per_visit_at_baseline`, the loss summed over visits divided by
-  the visits, both seats together, with the baseline's own earlier cards. It
-  is met when twice the new policy's figure is at most the baseline's,
-  compared unrounded: 0.15707857819545462 before, so at most
+- **The bar:** two numbers, each the loss summed over visits divided by the
+  visits, both seats together. `per_visit_at_baseline` uses the baseline's
+  own earlier cards and `per_visit` the judged policy's. The bar is met when
+  twice each of the new policy's figures is at most the baseline's, compared
+  unrounded: both are 0.15707857819545462 before, so at most
   0.07853928909772731 after.
 
-`per_visit` is the same with the judged policy's own earlier cards, the
-average over the positions it really visits. It is reported, not the bar,
-because a policy can lower it without replying any better, by making its own
-cards lead less often to the positions where it replies badly. A position the
-baseline's own cards never lead to counts in `per_visit` only.
+Neither number is enough alone. `per_visit_at_baseline` weights two policies
+identically, so visiting other positions cannot lower it, but it ignores
+positions the baseline's own cards never lead to, where a new policy can reply
+badly and still pass it. `per_visit` averages the positions the judged policy
+really visits, but a policy can lower it without replying any better, by
+making its own cards lead less often to where it replies badly. When one is
+halved and the other is not, the figures disagree about the replies, and the
+bar is not met.
+
 `points_per_deal` is the judged policy's loss a deal against the player, not
 against a sound opponent. None of this measures exposure; the certificate
 does.
