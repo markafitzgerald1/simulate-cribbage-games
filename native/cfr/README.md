@@ -193,9 +193,12 @@ solve, bundle, input pins, play-table measurement, release, then the policy
 shards. The publication needs a documentation change with it, to what the
 [shard contract](../../docs/policy-shards.md) says of the published bundle and
 its sizes and costs. Each dispatch and publication needs the maintainer's approval. The
-last solve job under version 2 took 50 minutes; the floor makes the walk visit
-every branch, and small games took 1.1 to 1.5 times the processor time, so
-expect about one to one and a half hours, within the first job's budget. The
+last solve job under version 2 took 50 minutes. The floor makes the walk visit
+every branch, about four times as many nodes with 300 hands a seat. The
+processor time ratio rose with game size: 1.1 to 1.6 times with 40 or 120 hands a seat, and
+2.3 times with 300, timed on a busy machine. Expect about one and a quarter to
+one and three quarter hours, an extrapolation from those timings, which is
+within the first job's budget. The
 full-size solve has not been run with the floor, so its convergence iteration,
 memory and exposure are unmeasured, as is the loss after never-made plays on
 the full game. A checkpoint from version 2 is refused.

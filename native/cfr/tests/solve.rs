@@ -9,6 +9,7 @@ use cfr_inputs::game::State;
 use cfr_inputs::solve::{
     Certificate, Game, MASS_LIMIT, MIN_PROBABILITY, POLICY_UNITS, Solver, certificate,
 };
+use cfr_inputs::trees::{Menus, TAG, Tree};
 use common::{
     DEALERS, PONES, Small, SmallTrees, bits, build_game, decides, info_of, matched, small, solve,
 };
@@ -141,6 +142,71 @@ fn every_decision_keeps_learning_behind_plays_its_player_stops_making() {
         decided > 0,
         "no answer to a play the policy never makes is decided"
     );
+}
+
+/// Raise `out` for each of `role`'s decisions under node `id` to the
+/// probability that the opponent's choices on this deal lead there.
+fn opponent_reach(
+    menus: &Menus,
+    tree: &Tree,
+    id: u32,
+    sigma: &[f64],
+    role: u8,
+    reach: f64,
+    out: &mut [f64],
+) {
+    if id & TAG != 0 {
+        return;
+    }
+    let node = tree.node(menus, id);
+    if node.actor == role {
+        out[node.info] = out[node.info].max(reach);
+    }
+    for action in 0..node.width {
+        let next = if node.actor == role {
+            reach
+        } else {
+            reach * sigma[node.off + action]
+        };
+        let child = tree.edges[node.first + action];
+        opponent_reach(menus, tree, child, sigma, role, next, out);
+    }
+}
+
+/// Replies to a play the opponent stops making must keep learning. A walk that
+/// skipped plays held at the floor would leave their regrets as they were.
+#[test]
+fn regrets_keep_updating_behind_plays_the_opponent_stops_making() {
+    let small_game = small();
+    let game = small_game.game();
+    let menus = &small_game.menus;
+    let mut solver = solve(&small_game, 2, 40);
+    for role in 0..2u8 {
+        let mut reach = vec![0.0; menus.len()];
+        for (&pone_hand, tree) in &small_game.trees {
+            for dealer_hand in 0..1820 {
+                if small_game.chance[pone_hand * 1820 + dealer_hand] != 0 {
+                    let root = tree.roots[dealer_hand];
+                    opponent_reach(menus, tree, root, &solver.sigma, role, 1.0, &mut reach);
+                }
+            }
+        }
+        let before = solver.regret.clone();
+        solver.update(&game, &SmallTrees(&small_game.trees), role, 41);
+        let moved = (0..menus.len())
+            // Reached, but by no deal with more than about one floored play.
+            .filter(|&i| reach[i] > 0.0 && reach[i] <= 1.5 * MIN_PROBABILITY)
+            .filter(|&i| {
+                let off = menus.offset[i] as usize;
+                let row = off..off + usize::from(menus.width[i]);
+                before[row.clone()] != solver.regret[row]
+            })
+            .count();
+        assert!(
+            moved > 0,
+            "role {role} learned nothing behind dropped plays"
+        );
+    }
 }
 
 /// Regret matching runs on the strategy before the floor, so a row whose regret
