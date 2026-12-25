@@ -75,9 +75,9 @@ the old habit of counting 48 starters. All three peg with the legacy heuristic:
 | legacy-default | the simulator's default: hand over the 46 unseen starters by rank, plus or minus the crib against an opponent who discards at random, suits ignored |
 
 pre-cut and legacy-default call the legacy simulator's own keep functions
-(`artifact_pipeline/legacy_discards.py`). Both settle the kept ranks first;
-the seat's stream then shuffles the deal, so which card of a kept rank is
-kept favours no suit. legacy-default's crib averages a starter from the 50
+(`artifact_pipeline/legacy_discards.py`). The seat's stream shuffles the deal
+first. Both choose the kept ranks whatever the order, and then keep the first
+card of each, so no suit is favoured. legacy-default's crib averages a starter from the 50
 cards it has not discarded and an opponent pair from the remaining 49, so
 the player's own kept cards count as possible crib cards.
 
@@ -348,7 +348,7 @@ record these digests:
 The pegging ladder was recorded at commit b10875a and the cross table at commit
 d01923a, both on Python 3.14.10. The commits from d01923a to 06cf7ea add
 input checks, an equivalent simplification of discard keys for valid cards,
-tests and `AGENTS.md` notes: the cross-table command above with
+tests and `AGENTS.md` notes: the six-player command above with
 `--pairs 300` gave identical match statistics and provenance at d01923a and
 at 06cf7ea.
 Workers change nothing but the time taken. They are forked, so more than one
