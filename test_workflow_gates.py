@@ -53,7 +53,7 @@ class TestWorkflowGates(unittest.TestCase):
             self.assertNotIn("permissions", job, name)
             for step in job["steps"]:
                 if "uses" in step:
-                    self.assertRegex(step["uses"], r"@[0-9a-f]{40}$", name)
+                    self.assertRegex(step["uses"], r"^[^./][^@]*@[0-9a-f]{40}$", name)
 
 
 class TestRustCiRunsEveryTest(unittest.TestCase):
