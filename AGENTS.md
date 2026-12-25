@@ -994,8 +994,9 @@ both locks in the child so it can start a match even if a parent thread
 holds either lock. The CFR policy's off-support calls sample its stored row,
 so report them apart from heuristic fallbacks.
 
-`python -m artifact_pipeline.strength_ladder` runs the ladder; its rungs share
-one discard rule so that a rung's edge over the one below is pegging alone.
+`python -m artifact_pipeline.strength_ladder` runs the ladder. Its built-in
+rungs share one discard rule, so a rung's edge over the one below is pegging
+alone; added players bring their own discard rules.
 [The strength-ladder page](docs/strength-ladder.md) records a reproducible
 run with its input digests and commit. Tests need no real policy bundle:
 `test_fixed_policy_fixtures.make_bundle` builds a complete small one. A summary

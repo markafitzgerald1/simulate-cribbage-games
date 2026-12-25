@@ -130,8 +130,8 @@ subtracted as pone. A check run while writing this page, outside the test
 suite, ran the app's own TypeScript on 4,000 random deals: for each table
 set all 60,000 keep values matched to within 1e-14, and every keep the
 ladder chose was among the app's best. The app breaks exact ties by rank and
-then suit; here the seat's random stream picks among them, so no suit is
-favoured. 110 of those 4,000 deals (2.75%) had such a tie.
+then suit; here the seat's random stream picks among keeps within 1e-9 of the
+best, which absorbs rounding, so no suit is favoured. 110 of those 4,000 deals (2.75%) had such a tie.
 
 In the pegging ladder every rung keeps the ranks named by the rank-only
 discard population bound into the CFR policy bundle (`discard_population`).
