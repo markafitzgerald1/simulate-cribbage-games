@@ -37,9 +37,9 @@ What the numbers say:
   average hand and pegs with the legacy heuristic, wins 98.9% of games
   against random discards and random pegging. It lost both games of none of
   the 50,000 deal pairs.
-- **Counting the crib adds 3.9 points.** hand-crib beats hand 53.93% +/-
-  0.10%. Its keeps peg 0.57 points a game worse, yet it finishes 1.99 points
-  a game ahead.
+- **Counting the crib adds 3.9 percentage points.** hand-crib beats hand
+  53.93% +/- 0.10%. Its keeps peg 0.57 points a game worse, yet it finishes
+  1.99 points a game ahead.
 - **The play table adds little to heuristic pegging.** Adding the November
   play table to hand-crib's crib table (app-nov) wins 50.30% +/- 0.08%. The
   June advice wins 50.64% +/- 0.08% against hand-crib, but it also uses an
@@ -48,7 +48,7 @@ What the numbers say:
   measured with CFR+ pegging, so it recommends keeps for a player who pegs
   that way. The play table's release reports 49.724% +/- 0.023% for the
   same comparison with one crib table for both.
-- **CFR+ pegging is the largest step after the crib.** With the same
+- **CFR+ pegging is a larger step than counting the crib.** With the same
   November discard rule, CFR+ pegging wins 55.58% +/- 0.09% against the
   legacy heuristic. Today's trainer advice with CFR+ pegging wins 59.93%
   against hand, a comparison of complete bots that differ in both discards
@@ -57,13 +57,16 @@ What the numbers say:
   bot follows it exactly. It does not show how much a person gains.
 
 The app-june player applies the app's current ranking to the tables it
-shipped in June 2026. The app's code then may have ranked keeps a little
-differently.
+shipped in June 2026. The app's June code (trainer commit 91d7bd7e) ranks the
+same way: with those tables, in a check outside the test suite, its values for
+all 30,000 keeps of 2,000 random deals matched to within 1e-14, and every keep
+the ladder chose was among its best.
 
 ## Older discard rules
 
-Three more players discard by rules the simulator used before the trainer's
-tables, and all three peg with the legacy heuristic:
+Three more players discard by older conventions. pre-cut and legacy-default are
+the simulator's own rules from before the trainer's tables, and hand-48 rebuilds
+the old habit of counting 48 starters. All three peg with the legacy heuristic:
 
 | Player | Discards |
 | --- | --- |
@@ -76,10 +79,16 @@ pre-cut and legacy-default call the legacy simulator's own keep functions
 the seat's stream then shuffles the deal, so which card of a kept rank is
 kept favours no suit. legacy-default's crib averages a starter from the 50
 cards it has not discarded and an opponent pair from the remaining 49, so
-the player's own kept cards count as possible crib cards. hand-48 is
-`TableDiscardRule(hand_starters=48)`: its hand counts 48 starters, and with a
-crib table, which it does not use here, the crib would still count only the
-46 unseen starters. It is a suit-aware reconstruction of the old convention of
+the player's own kept cards count as possible crib cards.
+
+pre-cut's choice is often arbitrary. In 53.7% of all possible deals, two or more
+different sets of four ranks tie for its best score. It keeps the first of them
+in low-to-high rank order, except in the 1.6% of deals where no keep scores
+anything: there it keeps the four highest cards.
+
+hand-48 is `TableDiscardRule(hand_starters=48)`: its hand counts 48 starters,
+and with a crib table, which it does not use here, the crib would still count
+only the 46 unseen starters. It is a suit-aware reconstruction of the old convention of
 counting 48 starters, not a legacy function: the simulator's best-static
 scorer decides once per deal, counting 48 starters for every keep only when
 the six cards hold no Jack and no four cards of one suit, and 46 otherwise.
@@ -103,10 +112,10 @@ matches here as in their own table:
 What the numbers say. Every step but the last changes discards alone:
 
 - **Averaging over the starter, counting suits and the change of
-  tie-breaking are worth 3.7 points together.** hand-48 beats pre-cut 53.66% +/- 0.10%. The step changes both,
-  so flushes and his nobs enter with the starter average, and the two rules
-  also break ties differently; the table does not split the gain between
-  these.
+  tie-breaking are worth 3.7 points together.** hand-48 beats pre-cut
+  53.66% +/- 0.10%. Flushes and his nobs enter with the starter average, and
+  hand-48 draws among tied keeps where pre-cut settles ties by rank order.
+  The table does not split the gain between these.
 - **Counting the player's own discards as starters costs nothing
   measurable.** hand against hand-48 wins 50.01% +/- 0.03%. 48,882 of the
   50,000 deal pairs split one game each.
@@ -196,8 +205,8 @@ subtracted as pone. A check run while writing this page, outside the test
 suite, ran the app's own TypeScript on 4,000 random deals: for each table
 set all 60,000 keep values matched to within 1e-14, and every keep the
 ladder chose was among the app's best. The app breaks exact ties by rank and
-then suit; here the seat's random stream picks among them, so no suit is
-favoured. 110 of those 4,000 deals (2.75%) had such a tie.
+then suit; here the seat's random stream picks among keeps within 1e-9 of the
+best, which absorbs rounding, so no suit is favoured. 110 of those 4,000 deals (2.75%) had such a tie.
 
 In the pegging ladder every rung keeps the ranks named by the rank-only
 discard population bound into the CFR policy bundle (`discard_population`).
@@ -213,7 +222,9 @@ the nine-player one, and
 [`strength-ladder-50000.json`](strength-ladder-50000.json) the pegging
 ladder. Each holds every match in both orientations: win rates as first pone
 and as first dealer, point and pegging margins, game length, pair outcomes,
-and the CFR policy's decision counts.
+and the CFR policy's decision counts. The cross tables' reports label
+hand and hand-crib "app-table discards" too; their `table_players` entries show
+that hand used no table and hand-crib only the crib table.
 
 | Pegging match | As first pone | As first dealer | Pegging margin | Won both / split / lost both |
 | --- | ---: | ---: | ---: | ---: |
@@ -239,9 +250,24 @@ random, again with no fallbacks, in both cross tables.
 
 ## Reproducing them
 
+Replay each run from the commit that recorded it: `b10875a` for the pegging
+ladder, `d01923a` for the six-player cross table and `5a3162b` for the
+nine-player one. The CFR bundle pins the SHA-256 of
+`simulate_cribbage_games.py`, its fallback engine, and that file has changed
+since. A checkout that includes #303 still loads the bundle, because it checks
+that the code the heuristic runs is the same in both files. Small runs of the
+pegging ladder (40 pairs) and the six-player table (10 pairs) from such a
+checkout and from the recording commits wrote identical reports. So did a
+10-pair nine-player run, except that a report now also records the simulator
+file's SHA-256 (`simulator_sha256`) for pre-cut and legacy-default. A checkout
+with the changed file but without #303 refuses the bundle: `Fallback identity
+differs from the current legacy engine`.
+
 The pegging ladder:
 
 ```bash
+git checkout --detach b10875a15657fa6aece2fe3ad2473a222d15850f
+python -c "import shelve; shelve.open('start_of_hand_position_results_tallies_shelf', flag='c').close()"
 python -m artifact_pipeline.strength_ladder \
   --policy-manifest <bundle>/policy.json \
   --policy-manifest-sha256 bc096b75f956c2091c3be73cfe2d9eec0157c87bc30ef6e11e0b283e1007171b \
@@ -249,9 +275,12 @@ python -m artifact_pipeline.strength_ladder \
   --output strength-ladder-50000.json
 ```
 
-The cross table:
+The six-player cross table, with the table files described below in the
+checkout:
 
 ```bash
+git checkout --detach d01923ac8887a505453eef64e17d4cebcd5483f9
+python -c "import shelve; shelve.open('start_of_hand_position_results_tallies_shelf', flag='c').close()"
 python -m artifact_pipeline.strength_ladder \
   --policy-manifest <bundle>/policy.json \
   --policy-manifest-sha256 bc096b75f956c2091c3be73cfe2d9eec0157c87bc30ef6e11e0b283e1007171b \
@@ -266,9 +295,11 @@ python -m artifact_pipeline.strength_ladder \
   --output strength-ladder-tables-50000.json
 ```
 
-The nine-player cross table:
+The nine-player cross table, with the same table files:
 
 ```bash
+git checkout --detach 5a3162b1906b57d4b5c4d93a59c652036b8cbf78
+python -c "import shelve; shelve.open('start_of_hand_position_results_tallies_shelf', flag='c').close()"
 python -m artifact_pipeline.strength_ladder \
   --policy-manifest <bundle>/policy.json \
   --policy-manifest-sha256 bc096b75f956c2091c3be73cfe2d9eec0157c87bc30ef6e11e0b283e1007171b \
@@ -287,7 +318,8 @@ python -m artifact_pipeline.strength_ladder \
 ```
 
 Set `<bundle>` to the extracted `fixed-play-policy-inputs` artifact while
-it is available. GitHub Actions expires it on February 23, 2027.
+it is available. GitHub Actions expires it on February 23, 2027. Retain a
+local copy or follow the source rebuild below to replay the runs later.
 [Bundle run](https://github.com/markafitzgerald1/simulate-cribbage-games/actions/runs/45528665715)
 
 The bundle was assembled from `generate-cfr-inputs.yml` run 45322543914.
@@ -327,8 +359,8 @@ recorded cross table (1.5 million games) took 47 minutes, with a peak of 1.1 GB.
 The nine-player table was recorded at commit 5a3162b; its 15 matches between
 the six players above are identical to the six-player report's. With
 `--pairs 300` it gave identical match statistics and provenance at 5a3162b
-and at f17c501, after merging the base branch's later
-changes. Its 3.6 million games took 88 minutes, with a peak of 1.1 GB.
+and at f17c501, after merging the base branch's later changes. Its 3.6 million
+games took 88 minutes, with a peak of 1.1 GB.
 
 ### Rebuilding the bundle from source
 
@@ -367,5 +399,5 @@ python -m artifact_pipeline.bundle_fixed_play_inputs \
 ```
 
 Check that the printed `policy_manifest_sha256` equals the `policy.json`
-digest in the table. Use the rebuilt directory as `<bundle>` in the replay
-command, running it from the ladder checkout with the same manifest pin.
+digest in the table. Use the rebuilt directory as `<bundle>` in any replay
+command above, with the same manifest pin.

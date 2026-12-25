@@ -37,6 +37,7 @@ import platform
 import random
 import re
 import secrets
+from stat import S_ISDIR
 from typing import Any, Mapping, Sequence
 
 # cspell:words fstat O_WRONLY O_CREAT O_RDONLY
@@ -56,6 +57,7 @@ from artifact_pipeline.ladder_match import MatchAccumulator, run_ladder
 from artifact_pipeline.pegging import LegacyHeuristicPolicy, PeggingPolicy
 from artifact_pipeline.six_layer_policy import SixLayerPolicy, parse_manifest
 from artifact_pipeline.legacy_discards import LEGACY_RULES
+from artifact_pipeline.legacy_engine import LEGACY_SHA256
 from artifact_pipeline.table_discards import (
     TableDiscardRule,
     load_crib_table,
@@ -139,20 +141,30 @@ def _validate(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None
     if args.workers > 1 and "fork" not in multiprocessing.get_all_start_methods():
         parser.error("--workers above 1 needs the fork start method")
     if args.output:
-        if os.open not in os.supports_dir_fd:
-            parser.error("--output needs directory descriptor support")
-        if not args.output.parent.is_dir():
-            parser.error(f"--output directory does not exist: {args.output.parent}")
+        _validate_output(parser, args)
+
+
+def _validate_output(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if os.open not in os.supports_dir_fd:
+        parser.error("--output needs directory descriptor support")
+    try:
         args.output = args.output.resolve()
-        args.output_directory_stat = args.output.parent.stat(follow_symlinks=False)
-        if args.policy_manifest and _aliases_bundle(args.output, args.policy_manifest):
-            parser.error("--output must not be, or link to, a file of the bundle")
-        if args.output.exists() and any(
-            path != "none" and args.output.samefile(path)
-            for player in args.table_player
-            for path in player[2:]
-        ):
-            parser.error("--output must not be a table file")
+        directory = args.output.parent.stat(follow_symlinks=False)
+    except OSError as error:
+        parser.error(f"--output directory cannot be accessed: {error.filename}")
+    if not S_ISDIR(directory.st_mode):
+        parser.error(f"--output directory is not a directory: {args.output.parent}")
+    if args.output.is_dir():
+        parser.error(f"--output must name a file: {args.output} is a directory")
+    args.output_directory_stat = directory
+    if args.policy_manifest and _aliases_bundle(args.output, args.policy_manifest):
+        parser.error("--output must not be, or link to, a file of the bundle")
+    if args.output.exists() and any(
+        path != "none" and args.output.samefile(path)
+        for player in args.table_player
+        for path in player[2:]
+    ):
+        parser.error("--output must not be a table file")
 
 
 def _aliases_bundle(output: Path, manifest: Path) -> bool:
@@ -284,6 +296,9 @@ def _extra_player(
             return _table_rule(player, provenance), player[1], "app-table"
     for _, style, rule in (p for p in args.rule_player if p[0] == name):
         record = {"pegging": style, "rule": rule}
+        if rule in LEGACY_RULES:
+            # A bundle's check can miss an edit to a keep function.
+            record["simulator_sha256"] = LEGACY_SHA256
         provenance.setdefault("rule_players", {})[name] = record
         return RULES[rule], style, rule
     return None
@@ -403,8 +418,15 @@ def _decisions(match: Mapping[str, Any]) -> str:
     )
 
 
-def _markdown_name(name: str) -> str:
-    return re.sub(r"([\\`*_\[\]<>|~&])", r"\\\1", " ".join(name.splitlines()))
+def _markdown_name(name: str, *, table_cell: bool = False) -> str:
+    name = " ".join(name.splitlines())
+    if re.search(r":[a-zA-Z0-9_+-]+:", name):
+        # A bare link can absorb a code span around just the shortcode.
+        fence = "`" * (max(map(len, re.findall(r"`+", name)), default=0) + 1)
+        if table_cell:
+            name = name.replace("|", r"\|")
+        return f"{fence} {name} {fence}"
+    return re.sub(r"([\\`*_\[\]<>|~&])", r"\\\1", name)
 
 
 def format_summary(report: Mapping[str, Any]) -> str:
@@ -440,8 +462,10 @@ def format_summary(report: Mapping[str, Any]) -> str:
                 continue
             win, outcomes = match["win_rate"], match["pair_outcomes"]
             margin = match["point_margin"]
+            upper = _markdown_name(names[high], table_cell=True)
+            lower = _markdown_name(names[low], table_cell=True)
             lines.append(
-                f"| {_markdown_name(names[high])} vs {_markdown_name(names[low])} "
+                f"| {upper} vs {lower} "
                 f"| {_plus_minus(win['mu'], win['se'], 100)} "
                 f"| {_plus_minus(match['elo'], match['elo_se'])} "
                 f"| {outcomes['both_won']:,} / {outcomes['split']:,} "
@@ -495,9 +519,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 workers=args.workers,
             )
         report = build_report(args, players, provenance, results)
-        if directory is not None:
-            _write_report(args.output, directory, report)
-    print(format_summary(report))
+        try:
+            if directory is not None:
+                _write_report(args.output, directory, report)
+        finally:
+            # A failed write must not lose the whole run.
+            print(format_summary(report))
     return 0
 
 

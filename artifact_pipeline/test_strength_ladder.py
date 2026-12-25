@@ -24,6 +24,7 @@ from artifact_pipeline.strength_ladder import (
     RULES,
     SCHEMA,
     RankDiscardRule,
+    _markdown_name,
     _plus_minus,
     build_players,
     format_summary,
@@ -132,6 +133,21 @@ class TestArguments(unittest.TestCase):
             )
             self.assertIsNone(parse_args(RANDOM_ARGS).output)
 
+    def test_output_symlink_requires_a_resolved_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            missing = root / "missing"
+            file = root / "file"
+            file.touch()
+            for parent in (missing, file):
+                with self.subTest(parent=parent):
+                    output = root / f"{parent.name}-link.json"
+                    output.symlink_to(parent / "report.json")
+                    self.assertRegex(
+                        rejected(self, [*RANDOM_ARGS, "--output", str(output)]),
+                        rf"--output directory .*: .*{parent.name}\n",
+                    )
+
     def test_output_must_not_touch_the_bundle(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -179,6 +195,16 @@ def match_summary(player, opponent, win, outcomes, decisions):
     }
 
 
+class TestMarkdownName(unittest.TestCase):
+    def test_a_plain_name_escapes_the_table_separator(self):
+        self.assertEqual(_markdown_name("June|old", table_cell=True), r"June\|old")
+
+    def test_every_shortcode_spelling_becomes_a_code_span(self):
+        for name in (":+1:", ":smiley_cat:", ":e-mail:", ":100:", ":Smile:"):
+            with self.subTest(name=name):
+                self.assertEqual(_markdown_name(name), f"` {name} `")
+
+
 class TestFormatSummary(unittest.TestCase):
     def test_rows_are_higher_rungs_against_lower_ones(self):
         counts = {
@@ -212,6 +238,39 @@ class TestFormatSummary(unittest.TestCase):
 
 
 class TestMain(unittest.TestCase):
+    def test_rejects_a_directory_output_before_play(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "report"
+            target.mkdir()
+            link = root / "report-link"
+            link.symlink_to(target, target_is_directory=True)
+            for output in (target, link):
+                with self.subTest(output=output):
+                    with (
+                        patch(
+                            "artifact_pipeline.strength_ladder.run_ladder",
+                            side_effect=AssertionError("Ladder started unexpectedly"),
+                        ),
+                        redirect_stderr(io.StringIO()) as error,
+                        self.assertRaises(SystemExit) as exit_status,
+                    ):
+                        run_cli([*RANDOM_ARGS, "--pairs", "1", "--output", str(output)])
+                    self.assertEqual(exit_status.exception.code, 2)
+                    self.assertRegex(error.getvalue(), "--output must name a file")
+
+    def test_prints_the_summary_when_the_report_write_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = str(Path(directory) / "report.json")
+            printed = io.StringIO()
+            with (
+                patch.object(os, "replace", side_effect=OSError("disk full")),
+                redirect_stdout(printed),
+                self.assertRaisesRegex(OSError, "disk full"),
+            ):
+                main([*RANDOM_ARGS, "--pairs", "1", "--output", output])
+        self.assertRegex(printed.getvalue(), r"\| heuristic vs random \|")
+
     @staticmethod
     def bundle_ladder():
         """Run the CLI twice on a fixture bundle, with and without workers."""
@@ -488,8 +547,19 @@ class TestMain(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             output = root / "report.json"
-            output.mkdir()
-            with self.assertRaises(OSError):
+
+            def finish_match(*args, **kwargs):
+                results = run_ladder(*args, **kwargs)
+                output.mkdir()
+                return results
+
+            with (
+                patch(
+                    "artifact_pipeline.strength_ladder.run_ladder",
+                    side_effect=finish_match,
+                ),
+                self.assertRaises(IsADirectoryError),
+            ):
                 run_cli([*RANDOM_ARGS, "--pairs", "1", "--output", str(output)])
             self.assertEqual(list(root.iterdir()), [output])
 
@@ -582,6 +652,11 @@ class TestTablePlayers(unittest.TestCase):
                 "--policy-manifest",
             ),
             ([*app, *random_app, "--output", str(self.crib)], "a table file"),
+            (
+                [*self.table_args("app", "heuristic", "none", self.play), *random_app]
+                + ["--output", str(self.play)],
+                "a table file",
+            ),
             ([*app, *random_app, "--output", str(alias)], "a table file"),
             (
                 [*app, *self.table_args("unused", "random", self.root / "no.json")]
@@ -607,6 +682,17 @@ class TestTablePlayers(unittest.TestCase):
                     str(self.crib),
                 ]
             )
+
+    def test_a_cfr_player_left_out_of_the_rungs_loads_no_policy(self):
+        manifest = bundle_in(self.root / "bundle")
+        (manifest.parent / "probabilities.bin").unlink()
+        argv = [
+            *self.table_args("spare", "cfr"),
+            *self.table_args("app", "heuristic", "none", self.play),
+            *["--policy-manifest", str(manifest), "--rungs", "app,heuristic"],
+            *["--pairs", "1"],
+        ]
+        self.assertEqual(run_cli(argv)[0], 0)
 
     def test_refuses_a_table_file_that_is_not_an_object(self):
         self.play.write_text("null", encoding="utf-8")
@@ -717,7 +803,8 @@ class TestTablePlayers(unittest.TestCase):
 
     def test_player_names_are_literal_in_markdown_and_unchanged_in_json(self):
         output = self.root / "ladder.json"
-        lower, upper = "hand\\\n*test*", "June|old"
+        lower = "hand\\\n*test*"
+        upper = r"June\|old ``https://example.com/:smile::+1::smiley_cat:``"
         _, printed = run_cli(
             [
                 *self.table_args(lower, "heuristic"),
@@ -732,9 +819,13 @@ class TestTablePlayers(unittest.TestCase):
         )
         lines = printed.splitlines()
         self.assertEqual(len(lines), 5)
-        self.assertTrue(r"for hand\\ \*test\*, June\|old." in lines[0], printed)
+        paragraph_name = f"``` {upper} ```"
+        cell_name = (
+            r"``` June\\|old ``https://example.com/:smile::+1::smiley_cat:`` ```"
+        )
+        self.assertTrue(rf"for hand\\ \*test\*, {paragraph_name}." in lines[0], printed)
         self.assertTrue(
-            lines[4].startswith(r"| June\|old vs hand\\ \*test\* |"), printed
+            lines[4].startswith(rf"| {cell_name} vs hand\\ \*test\* |"), printed
         )
         report = json.loads(output.read_text(encoding="utf-8"))
         self.assertEqual([rung["name"] for rung in report["rungs"]], [lower, upper])
@@ -795,7 +886,9 @@ class TestRulePlayers(unittest.TestCase):
             *["--table-player", "hand", "heuristic", "none", "none"],
         ]
         args = parse_args([*argv, "--rungs", "random,old,h48,hand"])
-        with ExitStack() as stack:
+        # The hash of the bytes that run, not of the file as it is by now.
+        running = patch("artifact_pipeline.strength_ladder.LEGACY_SHA256", "f" * 64)
+        with ExitStack() as stack, running:
             players, provenance = build_players(args, stack)
         old, h48 = players[1], players[2]
         self.assertIs(old.discard_rule, RULES["legacy-default"])
@@ -815,7 +908,11 @@ class TestRulePlayers(unittest.TestCase):
         self.assertEqual(
             provenance["rule_players"],
             {
-                "old": {"pegging": "random", "rule": "legacy-default"},
+                "old": {
+                    "pegging": "random",
+                    "rule": "legacy-default",
+                    "simulator_sha256": "f" * 64,
+                },
                 "h48": {"pegging": "heuristic", "rule": "hand-48"},
             },
         )

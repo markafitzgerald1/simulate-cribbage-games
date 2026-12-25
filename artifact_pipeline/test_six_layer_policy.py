@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from contextlib import contextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -66,6 +67,21 @@ class TestUsedLegacyPolicy(unittest.TestCase):
         self.assertEqual(result.players[PONE]["fifteen"], 2)
         self.assertEqual(result.players[PONE]["go"], 1)
         self.assertEqual(result.players[DEALER]["last_card"], 1)
+
+
+class TestManifestSnapshot(unittest.TestCase):
+    def test_manifest_digest_binds_the_supplied_snapshot(self):
+        path = make_bundle(Path(self.enterContext(temporary_directory())))
+        snapshot = path.read_bytes()
+        path.write_bytes(snapshot + b"\n")
+        with SixLayerPolicy(path, manifest_bytes=snapshot) as policy:
+            self.assertEqual(
+                policy.manifest_sha256, hashlib.sha256(snapshot).hexdigest()
+            )
+        with SixLayerPolicy(path) as policy:
+            self.assertEqual(
+                policy.manifest_sha256, hashlib.sha256(snapshot + b"\n").hexdigest()
+            )
 
 
 class TestSixLayerPolicy(unittest.TestCase):

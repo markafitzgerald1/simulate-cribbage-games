@@ -4,10 +4,14 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
+from contextlib import contextmanager
 from functools import partial
+from importlib.machinery import SourceFileLoader
+from io import BufferedWriter, RawIOBase
 import math
 import multiprocessing
 from multiprocessing.connection import Connection
+from multiprocessing.process import BaseProcess
 import os
 from pathlib import Path
 import pickle
@@ -16,11 +20,14 @@ from shutil import rmtree
 import signal
 import statistics
 import struct
+import sys
 from tempfile import TemporaryDirectory, TemporaryFile, mkdtemp
 from threading import Barrier, Event
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+import artifact_pipeline
 from artifact_pipeline.ladder_game import (
     GameOutcome,
     LadderPlayer,
@@ -28,9 +35,12 @@ from artifact_pipeline.ladder_game import (
     RandomPeggingPolicy,
     play_game,
 )
+from artifact_pipeline.ladder_locks import _MatchLocks, MATCH_LOCKS
 from artifact_pipeline.ladder_match import (
-    _MatchLocks,
+    _collect_chunks,
     _play_pairs,
+    _run_chunk,
+    _start_worker,
     _write_chunk,
     IntegerMoments,
     MatchAccumulator,
@@ -66,6 +76,49 @@ class CountingHeuristic(LegacyHeuristicPolicy):
 
 RANDOM = LadderPlayer("random", RandomDiscardRule(), RandomPeggingPolicy())
 HEURISTIC = LadderPlayer("heuristic", RandomDiscardRule(), LegacyHeuristicPolicy())
+ADAPTER_NAME = "artifact_pipeline.adapter"
+
+
+@contextmanager
+def _fresh_adapter_import():
+    # Force a real import and restore both places where Python caches the adapter.
+    missing = object()
+    package_attrs = vars(artifact_pipeline)
+    original_adapter = sys.modules.pop(ADAPTER_NAME, missing)
+    original_attr = package_attrs.pop("adapter", missing)
+    try:
+        yield
+    finally:
+        sys.modules.pop(ADAPTER_NAME, None)
+        if original_adapter is not missing:
+            sys.modules[ADAPTER_NAME] = original_adapter
+        package_attrs.pop("adapter", None)
+        if original_attr is not missing:
+            package_attrs["adapter"] = original_attr
+
+
+@contextmanager
+def _inline_workers(check_start):
+    def process(*, target, args):
+        worker = Mock(start=check_start, run=partial(target, *args), exitcode=0, pid=1)
+        worker.is_alive.return_value = False
+        return worker
+
+    def collect(outputs):
+        # Inline workers share counters and import locks with the caller.
+        # Run them after startup releases the import lock.
+        with MATCH_LOCKS.serial:
+            for worker in outputs:
+                worker.run()
+        return _collect_chunks(outputs)
+
+    with (
+        # Main's real worker exits with os._exit after writing the chunk.
+        patch("artifact_pipeline.ladder_match._run_chunk", new=_write_chunk),
+        patch("artifact_pipeline.ladder_match._collect_chunks", new=collect),
+        patch("artifact_pipeline.ladder_match.wait"),
+    ):
+        yield SimpleNamespace(Process=process)
 
 
 def moments_of(values, scale):
@@ -213,11 +266,66 @@ class TestRunMatch(unittest.TestCase):
         self.assertEqual(run_match(HEURISTIC, RANDOM, 37, 3, workers=3), serial)
         self.assertNotEqual(run_match(HEURISTIC, RANDOM, 37, 4), serial)
 
+    def test_workers_started_during_serial_first_import(self):
+        for player in (RANDOM, HEURISTIC):
+            with self.subTest(first_import=player.name):
+                self._check_concurrent_import(player)
+
+    def _check_concurrent_import(self, player):
+        timeout = 30
+        importing = Event()
+        release_import = Event()
+        loader = SourceFileLoader.exec_module
+        fork_lock = MATCH_LOCKS.fork_start
+
+        def pause_adapter_import(source_loader, module):
+            if module.__name__ == ADAPTER_NAME:
+                importing.set()
+                # Hold the real module lock while the other caller starts.
+                self.assertTrue(
+                    release_import.wait(120), "Adapter import was not released"
+                )
+            loader(source_loader, module)
+
+        class ObservedForkLock:
+            def __enter__(self):
+                if not fork_lock.acquire(blocking=False):
+                    release_import.set()
+                    fork_lock.acquire()
+
+            def __exit__(self, *_args):
+                fork_lock.release()
+
+        def check_start():
+            self.assertTrue(release_import.is_set(), "Worker started during an import")
+
+        with (
+            _fresh_adapter_import(),
+            patch.object(SourceFileLoader, "exec_module", new=pause_adapter_import),
+            patch.object(MATCH_LOCKS, "fork_start", new=ObservedForkLock()),
+            _inline_workers(check_start) as context,
+            patch("multiprocessing.get_context", return_value=context),
+            ThreadPoolExecutor(1) as callers,
+        ):
+            try:
+                first = callers.submit(run_match, player, RANDOM, 2, 7)
+                self.assertTrue(
+                    importing.wait(timeout), "Serial match never imported adapter"
+                )
+                self.assertEqual(
+                    run_match(player, RANDOM, 2, 7, workers=2),
+                    first.result(timeout=timeout),
+                )
+            finally:
+                release_import.set()
+
     def test_a_forked_chunk_plays_its_own_pairs(self):
         # Coverage does not follow forked workers, so run the worker body here.
         play_chunk = partial(_play_pairs, HEURISTIC, RANDOM, seed=3, target_score=121)
         with TemporaryFile() as output:
-            _write_chunk(play_chunk, range(2, 5), output)
+            with patch("artifact_pipeline.ladder_match.os._exit") as exit_worker:
+                _run_chunk(play_chunk, range(2, 5), output)
+                exit_worker.assert_called_once_with(0)
             output.seek(0)
             chunk = pickle.load(output)
         self.assertEqual(chunk, play_pairs(HEURISTIC, RANDOM, range(2, 5), 3))
@@ -234,6 +342,234 @@ class TestRunMatch(unittest.TestCase):
         self.assertEqual(error.args, ("invalid chunk",))
         self.assertIsInstance(error, ValueError)
 
+
+class TestForkWorkerLifecycle(unittest.TestCase):
+    def test_worker_exits_after_writing_with_an_inherited_stdout_lock(self):
+        self._check_worker_exit_with_locked_stdout()
+
+    def test_worker_serialization_error_exits_with_an_inherited_stdout_lock(self):
+        self._check_worker_exit_with_locked_stdout(serialization_error=True)
+
+    def _check_worker_exit_with_locked_stdout(self, *, serialization_error=False):
+        writing, release = Event(), Event()
+        fork = os.fork
+
+        class BlockedLog(RawIOBase):
+            def writable(self):
+                return True
+
+            def write(self, data):
+                # BufferedWriter already holds its lock when it calls raw.write().
+                writing.set()
+                release.wait()
+                return len(data)
+
+        with TemporaryDirectory() as directory, BufferedWriter(BlockedLog()) as log:
+            write_finished = Path(directory) / "write-finished"
+
+            def print_to_log():
+                log.write(b"parent log\n")
+                log.flush()
+
+            def fork_while_logging():
+                # Multiprocessing flushes the parent's streams before calling fork.
+                writer = callers.submit(print_to_log)
+                pid = None
+                try:
+                    self.assertTrue(writing.wait(2), "Parent log never held the lock")
+                    pid = fork()
+                    return pid
+                finally:
+                    if pid != 0:
+                        release.set()
+                        writer.result(timeout=2)
+
+            def record_result(play_chunk, pair_range, output):
+                def fail_to_serialize(_pair_range):
+                    class LocalError(Exception):
+                        pass
+
+                    raise LocalError("cannot serialize a local exception class")
+
+                try:
+                    _write_chunk(
+                        fail_to_serialize if serialization_error else play_chunk,
+                        pair_range,
+                        output,
+                    )
+                finally:
+                    write_finished.touch()
+
+            def deadline(*_args):
+                self.assertTrue(
+                    write_finished.exists(), "Worker never finished writing"
+                )
+                self.fail(
+                    "Worker hung after failing to serialize the result"
+                    if serialization_error
+                    else "Worker hung after writing a complete result"
+                )
+
+            with (
+                ThreadPoolExecutor(1) as callers,
+                patch.object(sys, "stdout", log),
+                patch.object(os, "fork", new=fork_while_logging),
+                patch("artifact_pipeline.ladder_match._write_chunk", new=record_result),
+            ):
+                # cspell:words SIGALRM
+                previous = signal.signal(signal.SIGALRM, deadline)
+                signal.alarm(3)
+                try:
+                    if serialization_error:
+                        with self.assertRaisesRegex(
+                            BrokenProcessPool, "exited with status 1"
+                        ):
+                            run_match(RANDOM, RANDOM, 1, 7, workers=2)
+                    else:
+                        self.assertEqual(
+                            run_match(RANDOM, RANDOM, 1, 7, workers=2),
+                            run_match(RANDOM, RANDOM, 1, 7),
+                        )
+                finally:
+                    signal.alarm(0)
+                    signal.signal(signal.SIGALRM, previous)
+            self.assertTrue(write_finished.exists())
+
+    def test_interrupt_during_worker_start_reaps_the_worker(self):
+        start = BaseProcess.start
+
+        def pause_worker(*_args):
+            signal.pause()
+
+        for start_worker in (False, True):
+            with self.subTest(start_worker=start_worker):
+                children_before = set(multiprocessing.active_children())
+
+                def interrupt(process, started=start_worker):
+                    if started:
+                        start(process)
+                    signal.raise_signal(signal.SIGINT)
+
+                try:
+                    with (
+                        patch.object(BaseProcess, "start", new=interrupt),
+                        patch(
+                            "artifact_pipeline.ladder_match._play_pairs",
+                            new=pause_worker,
+                        ),
+                        self.assertRaises(KeyboardInterrupt),
+                    ):
+                        run_match(RANDOM, RANDOM, 2, 7, workers=2)
+                    self.assertEqual(
+                        set(multiprocessing.active_children()) - children_before, set()
+                    )
+                finally:
+                    for worker in (
+                        set(multiprocessing.active_children()) - children_before
+                    ):
+                        worker.kill()
+                        worker.join()
+                        worker.close()
+
+    def test_interrupt_inside_worker_start_reaps_the_worker(self):
+        for window in ("before popen assignment", "before sentinel assignment"):
+            with self.subTest(window=window):
+                self._interrupt_inside_worker_start(window)
+
+    def _interrupt_inside_worker_start(self, window):
+        # cspell:words SIGALRM waitpid WNOHANG
+        fork = os.fork
+        parent = os.getpid()
+        child = None
+        interrupted = False
+        previous_trace = sys.gettrace()
+
+        def remember_child():
+            nonlocal child
+            pid = fork()
+            if pid:
+                child = pid
+            return pid
+
+        def trace_start(frame, event, _arg):
+            nonlocal interrupted
+            if os.getpid() != parent or interrupted or child is None:
+                return trace_start
+            if window == "before popen assignment":
+                in_window = (
+                    frame.f_globals.get("__name__") == "multiprocessing.popen_fork"
+                    and frame.f_code.co_name == "_launch"
+                    and event == "return"
+                )
+            else:
+                in_window = (
+                    frame.f_code is BaseProcess.start.__code__
+                    and event == "line"
+                    and frame.f_locals["self"].pid is not None
+                    and "_sentinel" not in vars(frame.f_locals["self"])
+                )
+            if in_window:
+                interrupted = True
+                signal.raise_signal(signal.SIGINT)
+            return trace_start
+
+        def pause_worker(*_args):
+            signal.pause()
+
+        def deadline(*_args):
+            self.fail("The match did not stop after the startup SIGINT")
+
+        previous_alarm = signal.signal(signal.SIGALRM, deadline)
+        try:
+            with (
+                patch.object(os, "fork", new=remember_child),
+                patch("artifact_pipeline.ladder_match._play_pairs", new=pause_worker),
+                self.assertRaises(KeyboardInterrupt),
+            ):
+                sys.settrace(trace_start)
+                signal.alarm(5)
+                run_match(RANDOM, RANDOM, 2, 7, workers=2)
+            self.assertTrue(interrupted, "SIGINT missed the startup window")
+            # Check the actual child even if multiprocessing never registered it.
+            with self.assertRaises(ChildProcessError):
+                os.waitpid(child, os.WNOHANG)
+        finally:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, previous_alarm)
+            sys.settrace(previous_trace)
+            if child is not None:
+                try:
+                    if os.waitpid(child, os.WNOHANG)[0] == 0:
+                        os.kill(child, signal.SIGKILL)
+                        os.waitpid(child, 0)
+                except ChildProcessError:
+                    pass
+
+    def test_start_defers_only_the_parents_signal(self):
+        deliveries = []
+
+        def handle_interrupt(_signal_number, _frame):
+            deliveries.append("handled")
+
+        def start(_process):
+            # Exercise the inherited handler in-process for branch coverage.
+            with patch.object(os, "getpid", return_value=os.getpid() + 1):
+                signal.raise_signal(signal.SIGINT)
+            self.assertEqual(deliveries, ["handled"])
+            signal.raise_signal(signal.SIGINT)
+            self.assertEqual(deliveries, ["handled"])
+
+        previous = signal.signal(signal.SIGINT, handle_interrupt)
+        try:
+            with patch.object(BaseProcess, "start", new=start):
+                _start_worker(multiprocessing.get_context("fork").Process())
+            self.assertEqual(deliveries, ["handled", "handled"])
+            self.assertIs(signal.getsignal(signal.SIGINT), handle_interrupt)
+        finally:
+            signal.signal(signal.SIGINT, previous)
+
+
+class TestMatchExecution(unittest.TestCase):
     def test_abrupt_worker_exit_fails_the_match(self):
         def deadline(*_args):
             self.fail("The parent hung after a worker exited")
@@ -428,22 +764,72 @@ class TestMappedPolicyMatches(unittest.TestCase):
 
     def test_concurrent_parallel_matches_use_their_own_inputs(self):
         starting = Barrier(2, timeout=5)
-        get_context = multiprocessing.get_context
 
-        def start_together(method):
+        def check_start():
+            self.assertTrue(
+                MATCH_LOCKS.fork_start.locked(), "Worker startup was unlocked"
+            )
+
+        def start_together(_method):
             starting.wait()
-            return get_context(method)
+            return context
 
-        with patch(
-            "artifact_pipeline.ladder_match.multiprocessing.get_context",
-            new=start_together,
+        with (
+            _inline_workers(check_start) as context,
+            patch("multiprocessing.get_context", new=start_together),
+            ThreadPoolExecutor(2) as callers,
         ):
-            with ThreadPoolExecutor(2) as callers:
-                matches = [
-                    callers.submit(run_match, self.counted, RANDOM, 4, seed, workers=2)
-                    for seed in (3, 4)
-                ]
-                self.assertEqual([match.result() for match in matches], self.expected)
+            matches = [
+                callers.submit(run_match, self.counted, RANDOM, 4, seed, workers=2)
+                for seed in (3, 4)
+            ]
+            self.assertEqual([match.result() for match in matches], self.expected)
+
+    def test_overlapping_forked_matches_use_their_own_workers(self):
+        # A killed reader cannot leave the parent's release operation locked.
+        read_end, write_end = os.pipe()
+        wait_for_release = self.enterContext(os.fdopen(read_end, "rb", buffering=0))
+        release = self.enterContext(os.fdopen(write_end, "wb", buffering=0))
+
+        def play_chunk(*args, seed, **kwargs):
+            if seed == 3:
+                wait_for_release.read(1)
+            return _play_pairs(*args, seed=seed, **kwargs)
+
+        def collect_while_starting_another_match(outputs):
+            # Keep the first match's real workers alive while the second runs.
+            # Start both from this thread to avoid inheriting thread state.
+            with patch(
+                "artifact_pipeline.ladder_match._collect_chunks", new=_collect_chunks
+            ):
+                second = run_match(self.counted, RANDOM, 4, 4, workers=2)
+            self.assertEqual(second, self.expected[1])
+            self.assertTrue(
+                all(worker.is_alive() for worker in outputs),
+                "The second match stopped the first match's workers",
+            )
+            release.write(b"\0" * len(outputs))
+            return _collect_chunks(outputs)
+
+        def deadline(*_args):
+            self.fail("Overlapping forked matches hung")
+
+        # cspell:words SIGALRM
+        previous = signal.signal(signal.SIGALRM, deadline)
+        try:
+            with (
+                patch("artifact_pipeline.ladder_match._play_pairs", new=play_chunk),
+                patch(
+                    "artifact_pipeline.ladder_match._collect_chunks",
+                    new=collect_while_starting_another_match,
+                ),
+            ):
+                signal.alarm(5)
+                first = run_match(self.counted, RANDOM, 4, 3, workers=2)
+        finally:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, previous)
+        self.assertEqual(first, self.expected[0])
 
     def test_concurrent_serial_matches_keep_their_own_counts(self):
         playing, release = Event(), Event()
@@ -469,35 +855,27 @@ class TestMappedPolicyMatches(unittest.TestCase):
                     release.set()
                 self.assertEqual([first.result(), second.result()], self.expected)
 
-    def test_fork_during_serial_match_does_not_inherit_the_held_lock(self):
-        playing, release = Event(), Event()
-        parent = os.getpid()
-
-        def pause_parent_game(*args):
-            if os.getpid() == parent and not playing.is_set():
-                playing.set()
-                release.wait(10)
-            return play_game(*args)
-
+    def test_fork_resets_both_held_locks_in_the_child(self):
         def child_match():
+            for name in ("serial", "fork_start"):
+                lock = getattr(MATCH_LOCKS, name)
+                self.assertTrue(lock.acquire(blocking=False), f"Child inherited {name}")
+                lock.release()
             self.assertEqual(run_match(self.counted, RANDOM, 4, 4), self.expected[1])
 
         child = multiprocessing.get_context("fork").Process(target=child_match)
-        with patch("artifact_pipeline.ladder_match.play_game", new=pause_parent_game):
-            with ThreadPoolExecutor(1) as callers:
-                first = callers.submit(run_match, self.counted, RANDOM, 4, 3)
-                try:
-                    self.assertTrue(playing.wait(5))
-                    child.start()
-                    child.join(5)
-                    self.assertEqual(child.exitcode, 0, "Forked serial match hung")
-                finally:
-                    if child.pid is not None and child.is_alive():
-                        child.kill()
-                        child.join()
-                    child.close()
-                    release.set()
-                self.assertEqual(first.result(), self.expected[0])
+        with MATCH_LOCKS.serial, MATCH_LOCKS.fork_start:
+            child.start()
+            try:
+                child.join(5)
+                self.assertEqual(
+                    child.exitcode, 0, "Child failed to use inherited policy"
+                )
+            finally:
+                if child.is_alive():
+                    child.kill()
+                    child.join()
+                child.close()
 
 
 class TestRunLadder(unittest.TestCase):

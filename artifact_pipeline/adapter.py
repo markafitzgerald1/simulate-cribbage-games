@@ -1,32 +1,50 @@
-import os
-import sys
+from importlib import import_module
+from typing import TYPE_CHECKING
 
-# Add the project root to sys.path to import simulate_cribbage_games safely
-current_dir = os.path.dirname(os.path.abspath(__file__))
-project_root = os.path.abspath(os.path.join(current_dir, ".."))
-if project_root not in sys.path:  # pragma: no cover
-    sys.path.insert(0, project_root)
-
-# Import legacy engine functions and data structures safely.
-# pylint: disable=wrong-import-position
-from simulate_cribbage_games import (  # noqa: E402
-    Card,
-    Index,
-    DECK_SET,
-    score_hand_and_starter,
-    fifteens_points,
-    pairs_points,
-    runs_points,
-    flush_points,
-    nobs_points,
-    cached_pairs_runs_and_fifteens_points,
-    BEST_STATIC_SELECT_PONE_KEPT_CARDS,
-    BEST_STATIC_SELECT_DEALER_KEPT_CARDS,
-    DEFAULT_SELECT_PLAY,
-    DEFAULT_SELECT_PONE_KEPT_CARDS,
-    DEFAULT_SELECT_DEALER_KEPT_CARDS,
-    keep_max_pre_cut_hand_points_ignoring_suit,
-)
+if TYPE_CHECKING:
+    from simulate_cribbage_games import (
+        BEST_STATIC_SELECT_DEALER_KEPT_CARDS,
+        BEST_STATIC_SELECT_PONE_KEPT_CARDS,
+        Card,
+        DECK_SET,
+        DEFAULT_SELECT_DEALER_KEPT_CARDS,
+        DEFAULT_SELECT_PLAY,
+        DEFAULT_SELECT_PONE_KEPT_CARDS,
+        Index,
+        cached_pairs_runs_and_fifteens_points,
+        fifteens_points,
+        flush_points,
+        keep_max_pre_cut_hand_points_ignoring_suit,
+        nobs_points,
+        pairs_points,
+        runs_points,
+        score_hand_and_starter,
+    )
+else:
+    # An ordinary import could run another copy than the one that gets hashed.
+    _SIMULATOR = import_module("artifact_pipeline.legacy_simulator")
+    BEST_STATIC_SELECT_DEALER_KEPT_CARDS = (
+        _SIMULATOR.BEST_STATIC_SELECT_DEALER_KEPT_CARDS
+    )
+    BEST_STATIC_SELECT_PONE_KEPT_CARDS = _SIMULATOR.BEST_STATIC_SELECT_PONE_KEPT_CARDS
+    Card = _SIMULATOR.Card
+    DECK_SET = _SIMULATOR.DECK_SET
+    DEFAULT_SELECT_DEALER_KEPT_CARDS = _SIMULATOR.DEFAULT_SELECT_DEALER_KEPT_CARDS
+    DEFAULT_SELECT_PLAY = _SIMULATOR.DEFAULT_SELECT_PLAY
+    DEFAULT_SELECT_PONE_KEPT_CARDS = _SIMULATOR.DEFAULT_SELECT_PONE_KEPT_CARDS
+    Index = _SIMULATOR.Index
+    cached_pairs_runs_and_fifteens_points = (
+        _SIMULATOR.cached_pairs_runs_and_fifteens_points
+    )
+    fifteens_points = _SIMULATOR.fifteens_points
+    flush_points = _SIMULATOR.flush_points
+    keep_max_pre_cut_hand_points_ignoring_suit = (
+        _SIMULATOR.keep_max_pre_cut_hand_points_ignoring_suit
+    )
+    nobs_points = _SIMULATOR.nobs_points
+    pairs_points = _SIMULATOR.pairs_points
+    runs_points = _SIMULATOR.runs_points
+    score_hand_and_starter = _SIMULATOR.score_hand_and_starter
 
 __all__ = [
     "Card",

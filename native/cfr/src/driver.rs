@@ -21,6 +21,8 @@
 //!   `solve.json` is written last and marks the solve finished.
 
 use super::solve::{Certificate, Game, POLICY_UNITS, Solver, Trees};
+use super::trees::{Menus, Tree};
+use rayon::prelude::*;
 use sha2::{Digest, Sha256};
 use std::io;
 use std::path::Path;
@@ -41,18 +43,78 @@ pub fn sha256(bytes: &[u8]) -> String {
         })
 }
 
+/// The SHA-256 hex digest of each of `dir/{0..count}.bin`, in file order.
+fn file_digests(dir: &Path, count: usize) -> io::Result<Vec<String>> {
+    (0..count)
+        .into_par_iter()
+        .map(|file_index| {
+            let bytes = std::fs::read(dir.join(format!("{file_index}.bin")));
+            bytes.map(|bytes| sha256(&bytes))
+        })
+        .collect()
+}
+
+/// SHA-256 of per-file hex digests, one per line in file order.
+fn digest_of(digests: &[String]) -> String {
+    let lines: Vec<String> = digests.iter().map(|digest| format!("{digest}\n")).collect();
+    sha256(lines.concat().as_bytes())
+}
+
 /// SHA-256 of the per-file SHA-256 hex digests of `dir/{0..count}.bin`, one
 /// per line in file order.
 pub fn folder_sha256(dir: &Path, count: usize) -> io::Result<String> {
-    use rayon::prelude::*;
-    let lines = (0..count)
-        .into_par_iter()
-        .map(|file_index| Ok(sha256(&std::fs::read(dir.join(format!("{file_index}.bin")))?) + "\n"))
-        .collect::<io::Result<Vec<String>>>()?;
-    Ok(sha256(lines.concat().as_bytes()))
+    Ok(digest_of(&file_digests(dir, count)?))
+}
+
+/// Load the menus with the folder digest of the very bytes they came from.
+pub fn load_menus(dir: &Path) -> io::Result<(Menus, String)> {
+    let files = Menus::read_files(dir)?;
+    let digests: Vec<String> = files.par_iter().map(|bytes| sha256(bytes)).collect();
+    Ok((Menus::from_files(&files), digest_of(&digests)))
+}
+
+/// Trees read from `dir/trees/{p}.bin` on demand, each checked every time.
+/// A walk reads each tree many times, so a digest taken before or after it
+/// could describe other bytes than some pass used.
+pub struct CheckedTrees<'a> {
+    dir: &'a Path,
+    digests: Vec<String>,
+}
+
+impl CheckedTrees<'_> {
+    /// Take the digests that every later read must match.
+    pub fn open(dir: &Path) -> io::Result<CheckedTrees<'_>> {
+        let digests = file_digests(&dir.join("trees"), 1820)?;
+        Ok(CheckedTrees { dir, digests })
+    }
+
+    /// The folder digest of the only bytes this source will return.
+    pub fn sha256(&self) -> String {
+        digest_of(&self.digests)
+    }
+}
+
+impl Trees for CheckedTrees<'_> {
+    fn tree(&self, pone_hand: usize) -> Tree {
+        let bytes = Tree::read_bytes(self.dir, pone_hand).expect("Tree read");
+        assert_eq!(
+            sha256(&bytes),
+            self.digests[pone_hand],
+            "tree {pone_hand} changed while it was in use"
+        );
+        Tree::from_bytes(&bytes)
+    }
 }
 
 fn f64_bytes(values: &[f64]) -> Vec<u8> {
+    values
+        .iter()
+        .flat_map(|value| value.to_le_bytes())
+        .collect()
+}
+
+/// The little-endian bytes of `values`, in order.
+pub fn u16_bytes(values: &[u16]) -> Vec<u8> {
     values
         .iter()
         .flat_map(|value| value.to_le_bytes())
@@ -148,10 +210,7 @@ fn certify(
 ) -> io::Result<bool> {
     let began = Instant::now();
     let policy = solver.rounded(game);
-    let bytes: Vec<u8> = policy
-        .iter()
-        .flat_map(|probability_units| probability_units.to_le_bytes())
-        .collect();
+    let bytes = u16_bytes(&policy);
     write_atomic(&dir.join(format!("policy-{it}.bin")), &bytes)?;
     let certificate = super::solve::certificate(game, trees, &policy);
     let json = certificate_json(it, &certificate, began.elapsed().as_secs_f64());

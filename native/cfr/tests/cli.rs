@@ -5,15 +5,20 @@
 
 mod common;
 
-use cfr_inputs::driver::{self, Outcome};
+use cfr_inputs::driver::{self, CheckedTrees, Outcome};
 use cfr_inputs::game::canonical;
 use cfr_inputs::menus::{self, FILES, NIL};
-use cfr_inputs::solve::Solver;
+use cfr_inputs::solve::{Solver, Trees, certificate};
 use cfr_inputs::support::{Pair, support};
 use cfr_inputs::trees::{Menus, Tree, offsets_bytes};
+use cfr_inputs::values::play_values;
 use common::{Small, SmallTrees, small};
+use std::fs::OpenOptions;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 fn cli(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_cfr-inputs"))
@@ -102,17 +107,30 @@ fn bad_arguments_exit_with_usage_errors() {
 /// Write two priors no command may accept: one with no weight, and one on
 /// Pone and Dealer both holding four aces (hand 0 each).
 fn bad_priors(dir: &Path) -> (PathBuf, PathBuf) {
+    (
+        one_deal_prior(dir, "empty-prior.bin", 0, 0),
+        one_deal_prior(dir, "impossible-prior.bin", 0, 1),
+    )
+}
+
+/// Write a prior with all its weight on Pone holding four Aces (hand 0) and
+/// Dealer holding `dealer_hand`.
+fn one_deal_prior(dir: &Path, name: &str, dealer_hand: usize, weight: u64) -> PathBuf {
     let mut weights = vec![0u8; 1820 * 1820 * 8];
-    let empty = dir.join("empty-prior.bin");
-    std::fs::write(&empty, &weights).unwrap();
-    weights[0] = 1;
-    let impossible = dir.join("impossible-prior.bin");
-    std::fs::write(&impossible, &weights).unwrap();
-    (empty, impossible)
+    weights[dealer_hand * 8..][..8].copy_from_slice(&weight.to_le_bytes());
+    let path = dir.join(name);
+    std::fs::write(&path, weights).unwrap();
+    path
+}
+
+/// 2^59 on four Aces against four Kings (hands 0 and 1819), a deal that can
+/// happen, is over the certificate's mass limit of about 2^58.
+fn heavy_prior(dir: &Path) -> PathBuf {
+    one_deal_prior(dir, "heavy-prior.bin", 1819, 1 << 59)
 }
 
 /// `support` refuses the priors both commands refuse (no weight, an
-/// impossible deal; the mass limit is `solve`'s alone), and caps the pairs
+/// impossible deal; the mass limit is not its), and caps the pairs
 /// before reading any file.
 #[test]
 fn support_refuses_bad_priors_and_too_many_pairs() {
@@ -174,18 +192,9 @@ fn failing_commands_exit_with_one() {
     let odd_policy = dir.join("odd-policy.bin");
     std::fs::write(&odd_policy, [0u8; 3]).unwrap();
     let (empty_prior, impossible_prior) = bad_priors(&dir);
-    let mut weights = vec![0u8; 1820 * 1820 * 8];
-    // 2^59 on four Aces against four Kings (hands 0 and 1819), a deal that
-    // can happen, is over the certificate's mass limit of about 2^58.
-    let heavy = 1819 * 8;
-    weights[heavy..heavy + 8].copy_from_slice(&(1u64 << 59).to_le_bytes());
-    let heavy_prior = dir.join("heavy-prior.bin");
-    std::fs::write(&heavy_prior, &weights).unwrap();
+    let heavy_prior = heavy_prior(&dir);
     // The same weight on four Aces against four Aces, which cannot be dealt.
-    weights[heavy..heavy + 8].fill(0);
-    weights[..8].copy_from_slice(&(1u64 << 59).to_le_bytes());
-    let heavy_impossible = dir.join("heavy-impossible-prior.bin");
-    std::fs::write(&heavy_impossible, &weights).unwrap();
+    let heavy_impossible = one_deal_prior(&dir, "heavy-impossible-prior.bin", 0, 1 << 59);
     let heavy_impossible = heavy_impossible.to_str().unwrap();
     let (small_prior, full_prior, odd_policy) = (
         small_prior.to_str().unwrap(),
@@ -299,26 +308,262 @@ fn small_folder(name: &str) -> (Small, PathBuf, String) {
     (small_game, dir, prior)
 }
 
+/// The even split at every decision, and the file it is written to.
+fn uniform_policy(small_game: &Small, dir: &Path) -> (Vec<u16>, String) {
+    let game = small_game.game();
+    let actions = usize::try_from(small_game.menus.actions).unwrap();
+    let uniform = Solver::new(&game, vec![0.0; actions], vec![0.0; actions]).rounded(&game);
+    let path = dir.join("uniform-policy.bin");
+    let bytes: Vec<u8> = uniform
+        .iter()
+        .flat_map(|units| units.to_le_bytes())
+        .collect();
+    std::fs::write(&path, bytes).unwrap();
+    (uniform, path.to_str().unwrap().to_owned())
+}
+
+/// `values` writes the library's costs, and a record that names every input's
+/// digest and the certificate's exact numbers.
+#[test]
+fn values_writes_the_costs_and_binds_their_inputs() {
+    let (small_game, dir, prior) = small_folder("values");
+    let (policy, policy_path) = uniform_policy(&small_game, &dir);
+    let out = dir.to_str().unwrap();
+    let (_, stderr) = expect(&["values", "--output", out, "--prior", &prior], 1);
+    assert!(
+        stderr.contains("exactly one --policy and one --prior"),
+        "{stderr}"
+    );
+    let args = [
+        "values",
+        "--output",
+        out,
+        "--policy",
+        &policy_path,
+        "--prior",
+        &prior,
+    ];
+    expect(&args, 0);
+
+    let game = small_game.game();
+    let trees = SmallTrees(&small_game.trees);
+    let costs = std::fs::read(dir.join("values.bin")).unwrap();
+    let read: Vec<u16> = costs
+        .as_chunks()
+        .0
+        .iter()
+        .map(|[low, high]| u16::from(*low) + 256 * u16::from(*high))
+        .collect();
+    assert_eq!(read, play_values(&game, &trees, &policy).costs);
+    assert_eq!(costs.len(), 2 * read.len());
+    let exact = certificate(&game, &trees, &policy);
+    let file = |path: &Path| driver::sha256(&std::fs::read(path).unwrap());
+    let digests = [
+        (
+            "menus",
+            driver::folder_sha256(&dir.join("menus"), FILES).unwrap(),
+        ),
+        (
+            "trees",
+            driver::folder_sha256(&dir.join("trees"), 1820).unwrap(),
+        ),
+        ("offsets", driver::sha256(&offsets_bytes(&small_game.menus))),
+        ("prior", file(Path::new(&prior))),
+        ("policy", file(Path::new(&policy_path))),
+        ("values", driver::sha256(&costs)),
+    ]
+    .map(|(name, digest)| format!("\"{name}_sha256\":\"{digest}\""));
+    let expected = format!(
+        "{{{},\"pone_best_response\":{},\"dealer_best_response\":{},\"denominator\":{},\"exposure\":{}}}\n",
+        digests.join(","),
+        exact.upper,
+        -exact.lower,
+        exact.denominator,
+        exact.exposure()
+    );
+    let record = std::fs::read_to_string(dir.join("values.json")).unwrap();
+    assert_eq!(record, expected);
+}
+
+/// One of the small game's Pone hands, with its tree's file and its bytes.
+fn one_tree(small_game: &Small, dir: &Path) -> (usize, PathBuf, Vec<u8>) {
+    let pone_hand = *small_game.trees.keys().next().unwrap();
+    let path = dir.join("trees").join(format!("{pone_hand}.bin"));
+    let bytes = std::fs::read(&path).unwrap();
+    (pone_hand, path, bytes)
+}
+
+fn assert_no_values(dir: &Path) {
+    for file in ["values.json", "values.bin"] {
+        assert!(!dir.join(file).exists(), "{file} was written");
+    }
+}
+
+/// The digests name the bytes that were used: the menus' come from the bytes
+/// loaded, and a tree that differs when read, even once, stops the work.
+#[test]
+fn a_tree_changed_after_its_digest_is_never_used() {
+    let (small_game, dir, _) = small_folder("changed-inputs");
+    let (menus, menus_digest) = driver::load_menus(&dir).unwrap();
+    assert_eq!(menus.history, small_game.menus.history);
+    let folder = |name, count| driver::folder_sha256(&dir.join(name), count).unwrap();
+    assert_eq!(menus_digest, folder("menus", FILES));
+    let trees = CheckedTrees::open(&dir).unwrap();
+    assert_eq!(trees.sha256(), folder("trees", 1820));
+
+    // Another valid tree for the hand, put back after a single read.
+    let (pone_hand, path, original) = one_tree(&small_game, &dir);
+    assert_eq!(trees.tree(pone_hand).to_bytes(), original);
+    std::fs::write(&path, no_trees().to_bytes()).unwrap();
+    let read = std::panic::catch_unwind(|| trees.tree(pone_hand).to_bytes());
+    let message = *read.unwrap_err().downcast::<String>().unwrap();
+    assert!(message.contains("changed while it was in use"), "{message}");
+    std::fs::write(&path, &original).unwrap();
+    assert_eq!(trees.tree(pone_hand).to_bytes(), original);
+}
+
+/// Put a new named pipe at `path`, replacing what is there in one step.
+fn place_pipe(path: &Path) {
+    let new = path.with_extension("new");
+    let made = Command::new("mkfifo").arg(&new).status().unwrap();
+    assert!(made.success());
+    std::fs::rename(new, path).unwrap();
+}
+
+/// Run `values` with one tree's file a named pipe, which gives its first
+/// `right_reads` readers `right` and every later one another valid tree.
+/// Returns whether it succeeded, its stderr and how often it read the tree.
+fn values_with_piped_tree(
+    args: &[&str],
+    path: &Path,
+    right: &[u8],
+    right_reads: usize,
+) -> (bool, String, usize) {
+    place_pipe(path);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_cfr-inputs"))
+        .args(args)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stopped = AtomicBool::new(false);
+    let wrong = no_trees().to_bytes();
+    std::thread::scope(|scope| {
+        let writer = scope.spawn(|| {
+            let mut reads = 0;
+            loop {
+                // Opening waits for a reader. The next reader then finds a new
+                // pipe, so no reader ever gets two trees.
+                let mut pipe = OpenOptions::new().write(true).open(path).unwrap();
+                if stopped.load(Ordering::SeqCst) {
+                    return reads;
+                }
+                place_pipe(path);
+                let bytes = if reads < right_reads { right } else { &wrong };
+                // It fails if the command stopped in the middle of a read.
+                let _ = pipe.write_all(bytes);
+                reads += 1;
+            }
+        });
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while child.try_wait().unwrap().is_none() {
+            if Instant::now() > deadline {
+                child.kill().unwrap();
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let output = child.wait_with_output().unwrap();
+        stopped.store(true, Ordering::SeqCst);
+        // Release the writer, which waits for a reader.
+        while !writer.is_finished() {
+            drop(OpenOptions::new().read(true).write(true).open(path));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        (
+            output.status.success(),
+            text(&output.stderr),
+            writer.join().unwrap(),
+        )
+    })
+}
+
+/// The command itself checks every read: it stops if the tree changes right
+/// after its digest, in the certificate, or at the last read, in the values.
+#[test]
+fn values_stops_if_a_tree_changes_after_its_digest() {
+    let (small_game, dir, prior) = small_folder("values-changed-tree");
+    let (_, policy) = uniform_policy(&small_game, &dir);
+    let (_, path, right) = one_tree(&small_game, &dir);
+    let out = dir.to_str().unwrap();
+    let args = [
+        "values", "--output", out, "--policy", &policy, "--prior", &prior,
+    ];
+    let run = |right_reads| values_with_piped_tree(&args, &path, &right, right_reads);
+    let (succeeded, stderr, reads) = run(usize::MAX);
+    assert!(succeeded && reads > 2, "{reads} reads: {stderr}");
+    for file in ["values.json", "values.bin"] {
+        std::fs::remove_file(dir.join(file)).unwrap();
+    }
+    for right_reads in [1, reads - 1] {
+        let (succeeded, stderr, _) = run(right_reads);
+        assert!(!succeeded, "wrong after {right_reads} of {reads} reads");
+        assert!(stderr.contains("changed while it was in use"), "{stderr}");
+        assert_no_values(&dir);
+    }
+}
+
+/// `values` refuses what the certificate cannot carry and a policy that is not
+/// one for the menus, before it writes anything.
+#[test]
+fn values_refuses_a_bad_prior_or_policy() {
+    let (small_game, dir, prior) = small_folder("values-refusals");
+    let (mut policy, policy_path) = uniform_policy(&small_game, &dir);
+    let heavy_prior = heavy_prior(&dir);
+    policy[0] += 1;
+    let bytes: Vec<u8> = policy
+        .iter()
+        .flat_map(|units| units.to_le_bytes())
+        .collect();
+    let uneven_policy = dir.join("uneven-policy.bin");
+    std::fs::write(&uneven_policy, bytes).unwrap();
+    let (heavy_prior, uneven_policy) = (
+        heavy_prior.to_str().unwrap(),
+        uneven_policy.to_str().unwrap(),
+    );
+    for (policy, prior, message) in [
+        (
+            policy_path.as_str(),
+            heavy_prior,
+            "exceeds the certificate's limit",
+        ),
+        (
+            uneven_policy,
+            prior.as_str(),
+            "policy menu 0 holds 1001 units",
+        ),
+    ] {
+        let out = dir.to_str().unwrap();
+        let args = [
+            "values", "--output", out, "--policy", policy, "--prior", prior,
+        ];
+        let (_, stderr) = expect(&args, 1);
+        assert!(stderr.contains(message), "{stderr}");
+        assert_no_values(&dir);
+    }
+}
+
 /// `support` reports a missing tree file, or a directory in its place, as an
 /// I/O error with exit status 1.
 #[test]
 fn support_reports_a_missing_tree_file() {
     let (small_game, dir, prior) = small_folder("no-tree");
-    let game = small_game.game();
-    let actions = usize::try_from(small_game.menus.actions).unwrap();
-    let uniform = Solver::new(&game, vec![0.0; actions], vec![0.0; actions]).rounded(&game);
-    let policy = dir.join("uniform-policy.bin");
-    let bytes: Vec<u8> = uniform
-        .iter()
-        .flat_map(|units| units.to_le_bytes())
-        .collect();
-    std::fs::write(&policy, bytes).unwrap();
+    let (_, policy) = uniform_policy(&small_game, &dir);
     let args = [
         "support",
         "--output",
         dir.to_str().unwrap(),
         "--policy",
-        policy.to_str().unwrap(),
+        &policy,
         "--prior",
         &prior,
     ];

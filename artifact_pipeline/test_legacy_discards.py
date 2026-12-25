@@ -206,5 +206,18 @@ class TestHandOver48Starters(unittest.TestCase):
             TableDiscardRule(hand_starters=47)
 
 
+class TestWhichSimulatorRuns(unittest.TestCase):
+    def test_the_rules_run_the_simulator_that_was_hashed(self):
+        functions = [
+            function
+            for name in ("pre-cut", "legacy-default")
+            for function in (LEGACY_RULES[name].pone, LEGACY_RULES[name].dealer)
+        ]
+        self.assertEqual(
+            [function.__module__ for function in functions],
+            ["artifact_pipeline.legacy_simulator"] * 4,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

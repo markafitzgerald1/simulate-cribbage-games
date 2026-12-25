@@ -66,10 +66,34 @@ but does not recompute support. The input producer and its support/prior
 relationship still require review.
 
 `fallback` contains identity `legacy-heuristic-v1`, its existing policy
-fingerprint and `source_sha256` of the immutable legacy Python file. The
-behavioral fingerprint hashes probability/offset/menu/support/prior digests,
-the support mask, fallback identity/source and encoding version; paths and
-observer counters do not change it. The generic policy fingerprint function
+fingerprint and `source_sha256` of the immutable legacy Python file. The loader
+accepts the current file's hash, or one that `OLDER_LEGACY_SOURCES` in
+`artifact_pipeline/legacy_engine.py` names, and nothing else. A named older
+file's own bytes are kept under `artifact_pipeline/legacy_sources/`. On every
+load of such a bundle, the loader requires the parsed code that importing that
+file runs, and every function its pegging heuristic reaches by name, to be the
+current file's. An edit since then may change only the bodies and plain
+parameters of other functions, and the `__main__` block. If the loader refuses
+the bundle, rebuild it and have it approved again; do not relax the check.
+`test_legacy_versions.py` also runs both files over a large sample of states as
+a check on that comparison.
+
+Each process reads the legacy file once and runs, hashes and compares only
+those bytes, so neither a copy found first on the module search path, stale
+bytecode nor a later edit can make another heuristic play. Reloading either
+legacy module in a running process is refused. Measurement checkpoints bind
+those bytes, whichever file the bundle names, and the pipeline's own modules as
+they are on disk when the run starts, before the gate. A run also refuses to
+start if Python holds stale bytecode for one of those modules, which it would
+run instead of the source. Each worker repeats both checks and refuses to start
+if its digest differs. Start every measurement in a fresh Python interpreter,
+as the command line does: a session that imported a pipeline module before an
+edit, or a process forked from it, goes on running the old one, and the digest
+of the file cannot show that.
+
+The behavioral fingerprint hashes probability/offset/menu/support/prior
+digests, the support mask, fallback identity/source and encoding version; paths
+and observer counters do not change it. The generic policy fingerprint function
 recognizes this validated 64-hex behavioral identity.
 
 `discard_population` additionally has `keep_fingerprint`, `converged: false`
@@ -153,16 +177,17 @@ The bounded play workflow runs the same command on pull requests. The fixture
 covers 21 keeps and both roles at 25 samples, including live mixed-policy calls;
 it is not an approved production input bundle or a promotion-gate result.
 
-`examples/fixed-play-inputs.json` holds the input pins. Its two values are
-set together from one `bundle-cfr-inputs.yml` run: that run's id, and the
-`policy_manifest_sha256` it printed in its job summary. That workflow bundles
+`examples/fixed-play-inputs.json` holds the input pins from one
+`bundle-cfr-inputs.yml` run. Take the run ID and `policy_manifest_sha256`
+from the job summary and the artifact ID and ZIP digest from the Actions API.
+That workflow bundles
 the outputs of one finished `generate-cfr-inputs.yml` run, named by its id,
 after checking the run and matching the downloads to its recorded digests.
 The manifest binds the
-policy, offsets, menus, support, prior and discard population, so no other
-digest is committed. Every pin must come from such a run, never from local
-files. Pins attest bytes, not scientific correctness. The CLI itself never
-downloads inputs.
+policy, offsets, menus, support, prior and discard population. The ZIP digest
+binds the original Actions container for archiving and release downloads.
+Pins attest bytes, not scientific correctness. The CLI itself never
+downloads inputs. See the [archive runbook](fixed-play-archives.md).
 
 `python -m artifact_pipeline.bundle_fixed_play_inputs --work DIR --prior-dir DIR
 --output DIR` builds that bundle. It reads the CFR input generator's work folder
@@ -180,6 +205,9 @@ table, its companions and the gate summary as `expected-play-points-fixed`.
 If it fails or runs out of time it tries to upload its complete cells instead,
 as `fixed-play-unfinished`; nothing resumes them automatically. Dispatching it
 needs Mark's approval.
+Its default source is the Actions artifact. The explicit archive source checks
+the pinned ZIP digest before extraction and passes the same manifest pin to
+the measurement CLI.
 
 `publish-fixed-play.yml` publishes one finished `measure-fixed-play.yml` run to
 the rolling `expected-play-points` release. It never measures. It is manual,
