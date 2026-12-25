@@ -176,5 +176,62 @@ class TestRedrawKeepsThePostInitialPlay(unittest.TestCase):
         self.assertEqual(samples, {card: 1 for card in sim.parse_cards("AH,9C")})
 
 
+class TestRareHistoryIsNotGivenUpOn(unittest.TestCase):
+    def test_more_than_ten_thousand_redraws_still_finish(self) -> None:
+        simulate_game = sim.simulate_game
+        calls = itertools.count()
+
+        def accept_after_many(*args):
+            return simulate_game(*args) if next(calls) == 20_000 else None
+
+        statistics: Any = {}
+        with contextlib.redirect_stdout(io.StringIO()), patch.object(
+            sim, "simulate_game", accept_after_many
+        ):
+            sim.simulate_games(
+                1,
+                1,
+                1,
+                sim.Points(0),
+                sim.Points(0),
+                [],
+                [],
+                list(PONE_KEPT),
+                sim.parse_cards("KD,5D,7C,8C"),
+                sim.Card.from_string("2H"),
+                list(HISTORY),
+                statistics,
+                threading.Lock(),
+                sim.DEFAULT_SELECT_PONE_KEPT_CARDS,
+                None,
+                False,
+                sim.DEFAULT_SELECT_DEALER_KEPT_CARDS,
+                None,
+                False,
+                sim.DEFAULT_SELECT_PLAY,
+                None,
+                sim.DEFAULT_SELECT_PLAY,
+                None,
+                None,
+                None,
+                False,
+                False,
+                False,
+                False,
+                NO_STORE,
+                False,
+                True,
+                True,
+                True,
+                sys.maxsize,
+                False,
+                95,
+                time.time_ns(),
+                False,
+            )
+
+        self.assertEqual(len(statistics), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
