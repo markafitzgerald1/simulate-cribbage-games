@@ -8,7 +8,7 @@ approved, since it expires first.
 | Select and enter as approval | Source run | Release tag | Earliest source expiry (UTC) |
 | --- | --- | --- | --- |
 | `solve` | [45322543914](https://github.com/markafitzgerald1/simulate-cribbage-games/actions/runs/45322543914) | `cfr-solve-45322543914` | 2026-12-24 04:04 |
-| `bundle` | [45528665715](https://github.com/markafitzgerald1/simulate-cribbage-games/actions/runs/45528665715) | `fixed-play-policy-inputs-45528665715` | 2027-02-23 01:50 |
+| `bundle` | [51886828329](https://github.com/markafitzgerald1/simulate-cribbage-games/actions/runs/51886828329) | `fixed-play-policy-inputs-51886828329` | 2027-03-26 02:54 |
 
 Dispatch `archive-fixed-play-inputs.yml` from `main` once per selection.
 The read-only job checks the run, artifact IDs, names and ZIP digests. It
