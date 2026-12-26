@@ -4,6 +4,7 @@
 
 use cfr_inputs::driver::{self, CheckedTrees, Outcome};
 use cfr_inputs::game::{canonical, feasible};
+use cfr_inputs::left_on_table::{Seat, left_on_table};
 use cfr_inputs::menus::{self, FILES};
 use cfr_inputs::solve::{Game, MASS_LIMIT, POLICY_UNITS, TreeFiles, certificate};
 use cfr_inputs::support::Pair;
@@ -18,7 +19,8 @@ const USAGE: &str = "usage: cfr-inputs <menus|trees> --output DIR [--range START
        cfr-inputs <offsets|digests> --output DIR [--threads N]
        cfr-inputs solve --output DIR --prior FILE [--pause-after-seconds S] [--max-iterations N] [--threads N]
        cfr-inputs support --output DIR (--policy FILE --prior FILE)... [--threads N]
-       cfr-inputs values --output DIR --policy FILE --prior FILE [--threads N]";
+       cfr-inputs values --output DIR --policy FILE --prior FILE [--threads N]
+       cfr-inputs left-on-table --output DIR --policy BASELINE --policy JUDGED --prior FILE [--threads N]";
 
 /// The parsed command line.
 struct Options {
@@ -272,6 +274,69 @@ fn support(options: &Options) -> std::io::Result<()> {
     driver::write_atomic(&options.output.join("support.bin"), &flags)
 }
 
+/// The bytes of a prior the certificate's arithmetic can carry, and its
+/// weights.
+fn certifiable_prior(path: &Path) -> std::io::Result<(Vec<u8>, Vec<u64>)> {
+    let bytes = std::fs::read(path)?;
+    let chance = read_prior(&bytes)?;
+    check_certifiable(&chance)?;
+    Ok((bytes, chance))
+}
+
+/// The bytes of a rounded policy for `menus`, and its units.
+fn rounded_policy(menus: &Menus, path: &Path) -> std::io::Result<(Vec<u8>, Vec<u16>)> {
+    let bytes = std::fs::read(path)?;
+    let policy = read_policy(&bytes)?;
+    check_policy(menus, &policy)?;
+    Ok((bytes, policy))
+}
+
+/// Measure what the second `--policy` leaves on the table after plays the
+/// first never makes (see `left_on_table`), print it and write it to
+/// `left-on-table.json` with the SHA-256 of every input.
+fn leftovers(options: &Options) -> std::io::Result<()> {
+    let ([baseline_path, judged_path], [prior_path]) =
+        (options.policies.as_slice(), options.priors.as_slice())
+    else {
+        return Err(std::io::Error::other(
+            "left-on-table needs a baseline and a judged --policy and one --prior",
+        ));
+    };
+    let (prior_bytes, chance) = certifiable_prior(prior_path)?;
+    let (menus, menus_digest) = driver::load_menus(&options.output)?;
+    let (baseline_bytes, baseline) = rounded_policy(&menus, baseline_path)?;
+    let (judged_bytes, judged) = rounded_policy(&menus, judged_path)?;
+    let game = Game::new(&menus, &chance);
+    let trees = CheckedTrees::open(&options.output)?;
+    let [pone, dealer] = left_on_table(&game, &trees, &baseline, &judged);
+    let both = pone + dealer;
+    let seat = |measured: &Seat| {
+        format!(
+            "{{\"positions\":{},\"visits_per_deal\":{},\"per_visit\":{},\"per_visit_at_baseline\":{}}}",
+            measured.positions,
+            measured.visits,
+            measured.per_visit(),
+            measured.per_visit_at_baseline()
+        )
+    };
+    let record = format!(
+        "{{\"menus_sha256\":\"{menus_digest}\",\"trees_sha256\":\"{}\",\"prior_sha256\":\"{}\",\"baseline_sha256\":\"{}\",\"judged_sha256\":\"{}\",\"per_visit\":{},\"per_visit_at_baseline\":{},\"points_per_deal\":{},\"pone\":{},\"dealer\":{}}}",
+        trees.sha256(),
+        driver::sha256(&prior_bytes),
+        driver::sha256(&baseline_bytes),
+        driver::sha256(&judged_bytes),
+        both.per_visit(),
+        both.per_visit_at_baseline(),
+        // The policy holds each seat in half the deals.
+        both.lost / 2.0,
+        seat(&pone),
+        seat(&dealer)
+    );
+    println!("{record}");
+    let file = options.output.join("left-on-table.json");
+    driver::write_atomic(&file, format!("{record}\n").as_bytes())
+}
+
 /// Compute what every card costs against the best one, the opponent playing
 /// `--policy` on `--prior`, and write `values.bin`, one little-endian `u16`
 /// per action in the policy's order. `values.json`, written last, binds those bytes to the
@@ -287,13 +352,9 @@ fn values(options: &Options) -> std::io::Result<()> {
             "values needs exactly one --policy and one --prior",
         ));
     };
-    let prior_bytes = std::fs::read(prior_path)?;
-    let chance = read_prior(&prior_bytes)?;
-    check_certifiable(&chance)?;
-    let policy_bytes = std::fs::read(policy_path)?;
-    let policy = read_policy(&policy_bytes)?;
+    let (prior_bytes, chance) = certifiable_prior(prior_path)?;
     let (menus, menus_digest) = driver::load_menus(&options.output)?;
-    check_policy(&menus, &policy)?;
+    let (policy_bytes, policy) = rounded_policy(&menus, policy_path)?;
     let game = Game::new(&menus, &chance);
     let trees = CheckedTrees::open(&options.output)?;
     let exact = certificate(&game, &trees, &policy);
@@ -394,6 +455,7 @@ fn run(options: &Options) -> std::io::Result<()> {
         }
         "support" => support(options),
         "values" => values(options),
+        "left-on-table" => leftovers(options),
         "digests" => {
             println!("{}", digests(&options.output)?);
             Ok(())

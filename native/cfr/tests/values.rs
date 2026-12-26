@@ -7,7 +7,7 @@ use cfr_inputs::game::State;
 use cfr_inputs::solve::{POLICY_UNITS, certificate};
 use cfr_inputs::support::{Pair, support};
 use cfr_inputs::values::{NO_VALUE, PlayValues, play_values};
-use common::{Small, SmallTrees, build_game, decides, info_of, solve};
+use common::{Small, SmallTrees, decides, info_of, shared, solve};
 use std::collections::{BTreeMap, HashMap};
 
 /// A deal the deciding seat cannot tell from its neighbors: its state, its
@@ -158,17 +158,6 @@ fn replayed(small_game: &Small, policy: &[u16], after: After) -> (HashMap<usize,
     (all, totals)
 }
 
-/// Two Pone and two Dealer hands that share a rank, so each seat has decisions
-/// with several deals behind them, and a four of a kind for each seat, which
-/// never has a decision. The weights all differ.
-fn game() -> Small {
-    build_game(
-        &[[0, 4, 9, 12], [0, 3, 6, 10], [7, 7, 7, 7]],
-        &[[1, 4, 7, 11], [1, 5, 5, 9], [12, 12, 12, 12]],
-        |i, j| (3 + i + 5 * j) as u64,
-    )
-}
-
 /// Whether `cost` is `shortfall / reach` points in hundredths, rounded half up,
 /// checked by where it lies rather than by repeating the division.
 fn holds(cost: u16, shortfall: i128, reach: i128) -> bool {
@@ -208,7 +197,7 @@ fn compare(small_game: &Small, values: &PlayValues, seen: &HashMap<usize, Seen>)
 
 #[test]
 fn every_cards_cost_matches_a_replay() {
-    let small_game = game();
+    let small_game = shared();
     let (game, trees) = (small_game.game(), SmallTrees(&small_game.trees));
     let policy = solve(&small_game, 2, 8).rounded(&game);
     let values = play_values(&game, &trees, &policy);
@@ -249,7 +238,7 @@ fn every_cards_cost_matches_a_replay() {
 /// first agreed in #260, so a change to that would fail the test above.
 #[test]
 fn costs_differ_from_following_the_policy_afterwards() {
-    let small_game = game();
+    let small_game = shared();
     let game = small_game.game();
     let policy = solve(&small_game, 2, 8).rounded(&game);
     let values = play_values(&game, &SmallTrees(&small_game.trees), &policy);

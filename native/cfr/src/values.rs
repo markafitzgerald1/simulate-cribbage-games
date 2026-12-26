@@ -29,9 +29,9 @@ pub fn cost(shortfall: i128, reach: i128) -> u16 {
 }
 
 /// The decisions of one seat's own hand: one menu file.
-struct Hand {
+pub(super) struct Hand {
     /// The file's first menu and first action slot.
-    first_menu: usize,
+    pub(super) first_menu: usize,
     first_slot: usize,
     /// Each action's payoff summed over the deals and opponent plays that lead
     /// to its decision, by action slot from `first_slot`.
@@ -61,6 +61,16 @@ impl Hand {
         }
     }
 
+    pub(super) fn rows(&self) -> usize {
+        self.best.len()
+    }
+
+    /// The menu `row`'s payoffs, the weight reaching it and its best payoff.
+    pub(super) fn decision(&self, menus: &Menus, row: usize) -> (&[i128], i128, i128) {
+        let payoffs = &self.payoffs[self.slots(menus, row)];
+        (payoffs, self.reach[row], payoffs[self.best[row]])
+    }
+
     /// The action slots of the hand's menu `row`, from `first_slot`.
     fn slots(&self, menus: &Menus, row: usize) -> std::ops::Range<usize> {
         let menu = self.first_menu + row;
@@ -85,7 +95,9 @@ impl Hand {
 /// Its later cards must already be settled.
 struct Pass<'a> {
     menus: &'a Menus,
-    policy: &'a [u16],
+    /// The opponent's strategy, `units` to a decision.
+    policy: &'a [u32],
+    units: u32,
     role: u8,
     card: u8,
 }
@@ -107,10 +119,10 @@ impl Pass<'_> {
         } = tree.node(self.menus, id);
         let children = &tree.edges[first..first + width];
         if actor != self.role {
-            // Each deal starts with a factor of POLICY_UNITS for each of the
+            // Each deal starts with a factor of `units` for each of the
             // opponent's three choices, so this division is exact.
-            let unit = weight / i128::from(POLICY_UNITS);
-            assert!(unit * i128::from(POLICY_UNITS) == weight, "Inexact weight");
+            let unit = weight / i128::from(self.units);
+            assert!(unit * i128::from(self.units) == weight, "Inexact weight");
             return children
                 .iter()
                 .zip(&self.policy[off..])
@@ -146,7 +158,7 @@ impl Pass<'_> {
             if weight == 0 {
                 return 0;
             }
-            let scaled = weight * i128::from(POLICY_UNITS).pow(3);
+            let scaled = weight * i128::from(self.units).pow(3);
             self.walk(tree, root(tree, dealer_hand), scaled, hand)
         };
         if self.role == 0 {
@@ -184,30 +196,51 @@ pub struct PlayValues {
     pub totals: [i128; 2],
 }
 
+/// One seat's decisions valued against an opponent playing `opponent`, whose
+/// strategy has `units` to a decision, on a scale of `units` cubed to a unit
+/// of prior weight; and what the first card's pass returns, to which
+/// `play_values` adds each first decision's best payoff for the seat's
+/// best-response total. A
+/// prior's mass is at most `MASS_LIMIT`, so no sum overflows while `units` is
+/// at most a million.
+pub(super) fn seat_values(
+    game: &Game,
+    trees: &dyn Trees,
+    opponent: &[u32],
+    units: u32,
+    role: u8,
+) -> (Vec<Hand>, i128) {
+    let menus = game.menus;
+    let first = usize::from(role) * 1820;
+    let mut hands: Vec<Hand> = (first..first + 1820)
+        .map(|file| Hand::new(menus, file))
+        .collect();
+    let mut total = 0;
+    for card in (0..3).rev() {
+        let pass = Pass {
+            menus,
+            policy: opponent,
+            units,
+            role,
+            card,
+        };
+        // Only the first card's pass returns whole deals: the others also
+        // return part of the payoff of deals with an earlier choice.
+        total = pass.run(game, trees, &mut hands);
+        hands
+            .par_iter_mut()
+            .for_each(|hand| hand.choose(menus, card));
+    }
+    (hands, total)
+}
+
 /// The cost of every card of every decision against `policy`.
 pub fn play_values(game: &Game, trees: &dyn Trees, policy: &[u16]) -> PlayValues {
     let menus = game.menus;
     let mut costs = Vec::with_capacity(policy.len());
+    let opponent: Vec<u32> = policy.iter().map(|&units| units.into()).collect();
     let totals = [0u8, 1].map(|role| {
-        let first = usize::from(role) * 1820;
-        let mut hands: Vec<Hand> = (first..first + 1820)
-            .map(|file| Hand::new(menus, file))
-            .collect();
-        let mut total = 0;
-        for card in (0..3).rev() {
-            let pass = Pass {
-                menus,
-                policy,
-                role,
-                card,
-            };
-            // Only the first card's pass returns whole deals: the others also
-            // return part of the payoff of deals with an earlier choice.
-            total = pass.run(game, trees, &mut hands);
-            hands
-                .par_iter_mut()
-                .for_each(|hand| hand.choose(menus, card));
-        }
+        let (hands, mut total) = seat_values(game, trees, &opponent, POLICY_UNITS, role);
         for hand in &hands {
             for (row, &reach) in hand.reach.iter().enumerate() {
                 let payoffs = &hand.payoffs[hand.slots(menus, row)];

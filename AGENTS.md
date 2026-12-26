@@ -1193,4 +1193,11 @@ export that has no fallback. The export keeps every row, including those the
 seat's own zero-count actions cannot reach: the app's review needs a row after
 a player leaves the policy, and the app must replay the solver's event rules
 exactly, since a history recorded differently finds no row. The trainer checked
-its port by enumerating every feasible opponent keep for real shards.
+its port by enumerating every feasible opponent keep for real shards. A measure that compares two policies, such as
+`native/cfr/src/left_on_table.rs` for #305, must fix its opponent and its
+positions from the old policy before the new one exists, or each policy
+grades itself on positions of its own choosing. It shares `seat_values` with
+`values.rs`, so a change to that walk moves both, and its definition changes
+only together with a new "before" figure. A folder of menus left over from
+earlier research can carry the published trees' digest and still differ in
+menus, so compare `cfr-inputs digests` with `digests.json` before measuring.

@@ -7,12 +7,13 @@ mod common;
 
 use cfr_inputs::driver::{self, CheckedTrees, Outcome};
 use cfr_inputs::game::canonical;
+use cfr_inputs::left_on_table::left_on_table;
 use cfr_inputs::menus::{self, FILES, NIL};
 use cfr_inputs::solve::{Solver, Trees, certificate};
 use cfr_inputs::support::{Pair, support};
 use cfr_inputs::trees::{Menus, Tree, offsets_bytes};
 use cfr_inputs::values::play_values;
-use common::{Small, SmallTrees, small};
+use common::{Small, SmallTrees, small, two_policies};
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -383,6 +384,67 @@ fn values_writes_the_costs_and_binds_their_inputs() {
     );
     let record = std::fs::read_to_string(dir.join("values.json")).unwrap();
     assert_eq!(record, expected);
+}
+
+/// `left-on-table` reports the library's numbers, for both seats together and
+/// apart, and names every input's digest.
+#[test]
+fn left_on_table_reports_the_measure_and_binds_its_inputs() {
+    let (small_game, dir, prior) = small_folder("left-on-table");
+    let (uniform, uniform_path) = uniform_policy(&small_game, &dir);
+    let game = small_game.game();
+    let trees = SmallTrees(&small_game.trees);
+    // The baseline has to leave plays unmade, so it is a solved policy.
+    let (baseline, _) = two_policies(&small_game);
+    let baseline_path = dir.join("baseline-policy.bin");
+    std::fs::write(&baseline_path, driver::u16_bytes(&baseline)).unwrap();
+    let out = dir.to_str().unwrap();
+    let (command, path) = ("left-on-table", baseline_path.to_str().unwrap());
+    let one = [
+        command, "--output", out, "--prior", &prior, "--policy", path,
+    ];
+    let (_, stderr) = expect(&one, 1);
+    assert!(stderr.contains("a baseline and a judged"), "{stderr}");
+    let (stdout, _) = expect(&[&one[..], &["--policy", &uniform_path]].concat(), 0);
+
+    let record = std::fs::read_to_string(dir.join("left-on-table.json")).unwrap();
+    assert_eq!(stdout.lines().next(), record.lines().next());
+    let [pone, dealer] = left_on_table(&game, &trees, &baseline, &uniform);
+    let both = pone + dealer;
+    assert!(both.lost > 0.0);
+    let file = |path: &Path| driver::sha256(&std::fs::read(path).unwrap());
+    let mut fields = vec![
+        format!("\"baseline_sha256\":\"{}\"", file(&baseline_path)),
+        format!("\"judged_sha256\":\"{}\"", file(Path::new(&uniform_path))),
+        format!("\"prior_sha256\":\"{}\"", file(Path::new(&prior))),
+        format!("\"per_visit\":{},", both.per_visit()),
+        format!(
+            "\"per_visit_at_baseline\":{},",
+            (pone.lost_at_baseline + dealer.lost_at_baseline)
+                / (pone.visits_at_baseline + dealer.visits_at_baseline)
+        ),
+        format!(
+            "\"menus_sha256\":\"{}\"",
+            driver::folder_sha256(&dir.join("menus"), FILES).unwrap()
+        ),
+        format!(
+            "\"trees_sha256\":\"{}\"",
+            driver::folder_sha256(&dir.join("trees"), 1820).unwrap()
+        ),
+        format!("\"points_per_deal\":{},", both.lost / 2.0),
+    ];
+    for (name, seat) in [("pone", pone), ("dealer", dealer)] {
+        fields.push(format!(
+            "\"{name}\":{{\"positions\":{},\"visits_per_deal\":{},\"per_visit\":{},\"per_visit_at_baseline\":{}}}",
+            seat.positions,
+            seat.visits,
+            seat.per_visit(),
+            seat.per_visit_at_baseline()
+        ));
+    }
+    for field in fields {
+        assert!(record.contains(&field), "{field} not in {record}");
+    }
 }
 
 /// One of the small game's Pone hands, with its tree's file and its bytes.
