@@ -10,7 +10,7 @@ Trained minus legacy heuristic, points per hand (mean +/- standard error) over 2
 
 ## Scorecard
 
-Bots played duplicate deals, 500,000 pairs of games per row with the seats swapped. Every bot picks its discards by hand, plus or minus crib, plus one play table, with the same crib table (v4). "CFR pegging" means this release's policy (`9c946b62`) in every row. 50% is parity. Each figure is the first bot's win rate, plus or minus one standard error in percentage points; the rows are not adjusted for multiple comparisons.
+Bots played duplicate deals, 500,000 pairs of games per row with the seats swapped. Every bot in the grid picks its discards by hand, plus or minus crib, plus one play table, with the same crib table (v4). "CFR pegging" means this release's policy (`9c946b62`) in every row. 50% is parity. Each figure is the first bot's win rate, plus or minus one standard error in percentage points; the rows are not adjusted for multiple comparisons.
 
 | First bot | Second bot | First bot wins |
 |---|---|---|
@@ -26,7 +26,7 @@ The "previous table" is the release this one replaces (client means `4ef452e2`).
 
 A second comparison fixes the opponent: this simulator's own earlier bot, which keeps the measurement's fixed discard population's cards (suits ignored) and pegs with the legacy heuristic. Against it, this table's discards change the win rate by +0.025 +/- 0.025 points when paired with CFR pegging, and by -0.168 +/- 0.025 points when paired with heuristic pegging, compared with the June table's discards on the same deals.
 
-So a table does better in the pegging style it was measured in. This table's advantage is established for players who peg like the CFR policy, not for the heuristic and not for people: these are matches between bots. The last row of the grid is the value of pegging itself, which a discard table does not teach. The matches were run on one laptop with an unpublished match program, which first reproduced the previous release's figures exactly. They read the released table bytes and the solved policy file that the measurement's pinned inputs were built from.
+So a table does better in the pegging style it was measured in. This table's lead over the June and weekly tables is established only head to head with both bots pegging like the CFR policy, not against the fixed opponent, not for the heuristic and not for people: these are matches between bots. The last row of the grid is the effect of switching pegging from the heuristic to the CFR policy with the June table's discards on both sides, which a discard table does not teach. The matches were run on one laptop with an unpublished match program, which first reproduced the previous release's figures exactly. They read means extracted from the released tables and the solved policy file that the measurement's pinned inputs were built from.
 
 ## Table history
 
