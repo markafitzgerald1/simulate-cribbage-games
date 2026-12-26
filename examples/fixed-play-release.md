@@ -8,23 +8,25 @@ Trained minus legacy heuristic, points per hand (mean +/- standard error) over 2
 - The keeps that each seat faces come from a fixed discard population. It has not converged and was not refined with this pegging policy; the table records both limits.
 - The policy and the table use card ranks only.
 
-## Scorecard of the previous release's table
+## Scorecard
 
-These matches were **not** run with this table. They date from the previous release, whose table (client means `4ef452e2`) is the "previous table" below. "CFR pegging" means the previous release's pegging policy (`647b3830`) in every row, not this release's. The last row of the grid uses the June table's discards for both bots. This table's means differ from that table's by 0.0026 points or less on average in each seat's E(deltaP), and by at most 0.048.
-
-Bots played duplicate deals, 500,000 pairs of games per row with the seats swapped. Every bot picks its discards by hand, plus or minus crib, plus one play table, with the same crib table (v4). 50% is parity. Each figure is the first bot's win rate, plus or minus one standard error in percentage points; the rows are not adjusted for multiple comparisons.
+Bots played duplicate deals, 500,000 pairs of games per row with the seats swapped. Every bot picks its discards by hand, plus or minus crib, plus one play table, with the same crib table (v4). "CFR pegging" means this release's policy (`9c946b62`) in every row. 50% is parity. Each figure is the first bot's win rate, plus or minus one standard error in percentage points; the rows are not adjusted for multiple comparisons.
 
 | First bot | Second bot | First bot wins |
 |---|---|---|
-| Previous table, CFR pegging | June table, CFR pegging | 50.287% +/- 0.027 |
-| Previous table, heuristic pegging | June table, heuristic pegging | 49.724% +/- 0.023 |
-| Previous table, CFR pegging | Weekly table, CFR pegging | 50.885% +/- 0.029 |
-| Previous table, heuristic pegging | Weekly table, heuristic pegging | 48.912% +/- 0.026 |
-| June table, CFR pegging | June table, heuristic pegging | 55.638% +/- 0.029 |
+| This table, CFR pegging | Previous table, CFR pegging | 49.996% +/- 0.022 |
+| This table, heuristic pegging | Previous table, heuristic pegging | 50.002% +/- 0.004 |
+| This table, CFR pegging | June table, CFR pegging | 50.290% +/- 0.027 |
+| This table, heuristic pegging | June table, heuristic pegging | 49.724% +/- 0.023 |
+| This table, CFR pegging | Weekly table, CFR pegging | 50.895% +/- 0.029 |
+| This table, heuristic pegging | Weekly table, heuristic pegging | 48.913% +/- 0.026 |
+| June table, CFR pegging | June table, heuristic pegging | 55.691% +/- 0.029 |
 
-The last comparison fixes the opponent: this simulator's own earlier bot, which keeps the measurement's fixed discard population's cards (suits ignored) and pegs with the legacy heuristic. Against it, the previous table's discards change the win rate by +0.032 +/- 0.025 points when paired with CFR pegging, and by -0.167 +/- 0.025 points when paired with heuristic pegging, compared with the June table's discards on the same deals.
+The "previous table" is the release this one replaces (client means `4ef452e2`). The two tables cannot be told apart in these matches. Their means differ by 0.0026 points or less on average in each seat's E(deltaP), and by at most 0.048.
 
-So a table does better in the pegging style it was measured in. The previous table's advantage is established for players who peg like the CFR policy, not for the heuristic and not for people: these are matches between bots. The last row of the table is the value of pegging itself, which a discard table does not teach. The matches were run on one laptop with an unpublished match program; the tables and policy they read are the released bytes and the measurement's pinned inputs.
+A second comparison fixes the opponent: this simulator's own earlier bot, which keeps the measurement's fixed discard population's cards (suits ignored) and pegs with the legacy heuristic. Against it, this table's discards change the win rate by +0.025 +/- 0.025 points when paired with CFR pegging, and by -0.168 +/- 0.025 points when paired with heuristic pegging, compared with the June table's discards on the same deals.
+
+So a table does better in the pegging style it was measured in. This table's advantage is established for players who peg like the CFR policy, not for the heuristic and not for people: these are matches between bots. The last row of the grid is the value of pegging itself, which a discard table does not teach. The matches were run on one laptop with an unpublished match program, which first reproduced the previous release's figures exactly. They read the released table bytes and the solved policy file that the measurement's pinned inputs were built from.
 
 ## Table history
 
