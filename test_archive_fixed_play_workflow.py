@@ -262,7 +262,7 @@ esac
         self.assertGreater(pins["input_run_id"], 0)
         # Artifact IDs observed in the source runs' Actions API responses.
         self.assertIs(type(pins["input_artifact_id"]), int)
-        self.assertEqual(pins["input_artifact_id"], 14983523638)
+        self.assertEqual(pins["input_artifact_id"], 17888485449)
         for key in ("input_archive_sha256", "policy_manifest_sha256"):
             self.assertIsInstance(pins[key], str, key)
             self.assertRegex(pins[key], r"\A[0-9a-f]{64}\Z", key)
