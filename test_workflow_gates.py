@@ -46,6 +46,15 @@ class TestWorkflowGates(unittest.TestCase):
             f"Jobs missing from ci-passed needs: {all_other_jobs - needs}",
         )
 
+    def test_token_is_read_only_and_actions_are_pinned(self) -> None:
+        """Verify jobs get a read-only token and run only commit-pinned actions."""
+        self.assertEqual(self.workflow.get("permissions"), {"contents": "read"})
+        for name, job in self.jobs.items():
+            self.assertNotIn("permissions", job, name)
+            for step in job["steps"]:
+                if "uses" in step:
+                    self.assertRegex(step["uses"], r"^[^./][^@]*@[0-9a-f]{40}$", name)
+
 
 class TestRustCiRunsEveryTest(unittest.TestCase):
     """Slow Rust tests are #[ignore]d locally; CI must still run them."""
