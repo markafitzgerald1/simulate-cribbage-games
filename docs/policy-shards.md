@@ -44,7 +44,7 @@ program that wrote them computed the costs correctly. So compute them just
 before the export, with the same source, as the workflow does.
 
 The manual workflow `export-policy-shards.yml` runs exactly that on the bundle
-named by `examples/fixed-play-inputs.json`, the pins the measured table used,
+named by `examples/fixed-play-inputs.json`,
 and uploads the folder as the artifact `pegging-policy-shards`. It publishes
 nothing. Dispatching it, publishing its output and vendoring it into the app
 each need separate authorization.
@@ -178,8 +178,8 @@ history at which the seat has two or more legal ranks among its first three
 cards has a row, because a menu enumerates every feasible opponent hand. A
 decision with one legal rank, or the fourth card, has no row and needs none.
 
-Measured on the bundle pinned by `examples/fixed-play-inputs.json` (bundle run
-45528665715), exported locally: 3,614 shards holding 45,366,803 rows, of which
+Measured on bundle run 45528665715, which solve run 45322543914 fed, exported
+locally: 3,614 shards holding 45,366,803 rows, of which
 23,052,805 have values. A hand needs two shards.
 
 | Compressed bytes | Version 1 | Version 2 |
