@@ -686,7 +686,8 @@ def simulate_game(
     post_initial_play: Optional[Card],
     initial_play_actions: List[PlayAction],
     hide_play_actions: bool,
-) -> GameSimulationResult:
+) -> Optional[GameSimulationResult]:
+    """Play one game; None if the deal cannot have said a replayed "Go"."""
     assert (
         len(set(first_pone_dealt_cards + first_pone_kept_cards)) <= DEALT_CARDS_LEN
     ), (
@@ -1359,6 +1360,10 @@ def simulate_game(
                     remaining_post_initial_play = None
                 elif is_first_simulation_hand and remaining_initial_play_actions:
                     player_to_play_play = remaining_initial_play_actions.pop(0)
+                    if str(player_to_play_play) == Go.STR and any(
+                        isinstance(action, Card) for action in legal_play_actions
+                    ):
+                        return None
                 elif (
                     len(legal_play_actions) == 1
                     and select_play  # pylint: disable=comparison-with-callable
@@ -1971,6 +1976,7 @@ def simulate_games(
         )
         dropped_initial_plays = set()
         post_initial_player = len(initial_play_actions) % 2
+        contradicted_go_deals = 0
         for game in range(process_game_count):
             post_initial_play: Optional[Card] = None
             game_simulation_result: Optional[GameSimulationResult] = None
@@ -1997,41 +2003,52 @@ def simulate_games(
                     ):
                         post_initial_play = next(dealer_kept_cards_possible_plays_cycle)
 
-                game_simulation_result = simulate_game(
-                    first_pone_dealt_cards,
-                    first_dealer_dealt_cards,
-                    deck_less_fixed_cards,
-                    first_pone_kept_including_played_cards,
-                    first_dealer_kept_including_played_cards,
-                    initial_starter,
-                    maximum_hands_per_game,
-                    first_pone_select_kept_cards,
-                    first_pone_discard_based_on_simulations,
-                    first_pone_select_each_possible_kept_hand,
-                    first_dealer_select_kept_cards,
-                    first_dealer_discard_based_on_simulations,
-                    first_dealer_select_each_possible_kept_hand,
-                    first_pone_select_play,
-                    first_pone_play_based_on_simulations,
-                    first_dealer_select_play,
-                    first_dealer_play_based_on_simulations,
-                    coach_discard_simulated_hand_count,
-                    coach_play_simulated_hand_count,
-                    tally_start_of_hand_position_results,
-                    estimate_first_pone_incomplete_game_wins_and_game_points,
-                    estimate_first_dealer_incomplete_game_wins_and_game_points,
-                    start_of_hand_position_results_tallies,
-                    hide_first_pone_hands,
-                    hide_first_dealer_hands,
-                    pone_dealt_cards_possible_keeps_cycle,
-                    dealer_dealt_cards_possible_keeps_cycle,
-                    dropped_keeps,
-                    initial_first_pone_score,
-                    initial_first_dealer_score,
-                    post_initial_play,
-                    initial_play_actions,
-                    hide_play_actions,
-                )
+                # Redraw here so a contradicted "Go" keeps the post-initial play.
+                while True:
+                    game_simulation_result = simulate_game(
+                        first_pone_dealt_cards,
+                        first_dealer_dealt_cards,
+                        deck_less_fixed_cards,
+                        first_pone_kept_including_played_cards,
+                        first_dealer_kept_including_played_cards,
+                        initial_starter,
+                        maximum_hands_per_game,
+                        first_pone_select_kept_cards,
+                        first_pone_discard_based_on_simulations,
+                        first_pone_select_each_possible_kept_hand,
+                        first_dealer_select_kept_cards,
+                        first_dealer_discard_based_on_simulations,
+                        first_dealer_select_each_possible_kept_hand,
+                        first_pone_select_play,
+                        first_pone_play_based_on_simulations,
+                        first_dealer_select_play,
+                        first_dealer_play_based_on_simulations,
+                        coach_discard_simulated_hand_count,
+                        coach_play_simulated_hand_count,
+                        tally_start_of_hand_position_results,
+                        estimate_first_pone_incomplete_game_wins_and_game_points,
+                        estimate_first_dealer_incomplete_game_wins_and_game_points,
+                        start_of_hand_position_results_tallies,
+                        hide_first_pone_hands,
+                        hide_first_dealer_hands,
+                        pone_dealt_cards_possible_keeps_cycle,
+                        dealer_dealt_cards_possible_keeps_cycle,
+                        dropped_keeps,
+                        initial_first_pone_score,
+                        initial_first_dealer_score,
+                        post_initial_play,
+                        initial_play_actions,
+                        hide_play_actions,
+                    )
+                    if game_simulation_result is not None:
+                        break
+                    contradicted_go_deals += 1
+                    if contradicted_go_deals == 200_000:
+                        raise ValueError(
+                            f"{contradicted_go_deals} deals in a row could have"
+                            ' played where the initial play actions say "Go"'
+                        )
+            contradicted_go_deals = 0
 
             first_pone_total_points = Points(
                 game_simulation_result.score.first_pone_play
