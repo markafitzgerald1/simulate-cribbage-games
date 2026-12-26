@@ -10,7 +10,7 @@ Trained minus legacy heuristic, points per hand (mean +/- standard error) over 2
 
 ## Scorecard of the previous release's table
 
-These matches were **not** run with this table. They were run with the previous release's table (client means `4ef452e2`, pegging policy `647b3830`), called "previous table" below. This table's means differ from that table's by 0.0026 points or less on average in each seat's E(deltaP), and by at most 0.048.
+These matches were **not** run with this table. They date from the previous release, whose table (client means `4ef452e2`) is the "previous table" below. "CFR pegging" means the previous release's pegging policy (`647b3830`) in every row, not this release's. The last row of the grid uses the June table's discards for both bots. This table's means differ from that table's by 0.0026 points or less on average in each seat's E(deltaP), and by at most 0.048.
 
 Bots played duplicate deals, 500,000 pairs of games per row with the seats swapped. Every bot picks its discards by hand, plus or minus crib, plus one play table, with the same crib table (v4). 50% is parity. Each figure is the first bot's win rate, plus or minus one standard error in percentage points; the rows are not adjusted for multiple comparisons.
 

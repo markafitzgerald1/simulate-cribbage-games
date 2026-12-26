@@ -88,9 +88,11 @@ path in that directory. Run
 320 MB transfer for the bundle. This exercises the source reads without
 creating a release.
 
-Publishing or restoring dated four-file tables is follow-up work. The live
-fixed-play measurement artifact for run 45535004794 expires on
-2027-02-23 at 02:43 UTC. The rolling release currently has the four pinned
-files from that run. Its existing 90-day rollback artifact is temporary.
+Publishing or restoring dated four-file tables is follow-up work. The
+publish workflow pins run 51894048878, whose measurement artifact expires on
+2027-03-26 at 04:02 UTC. Until that run is published, the rolling release
+has the four files of run 45535004794, whose artifact expires on
+2027-02-23 at 02:43 UTC. After publication, those four files are in the
+publish run's 90-day rollback artifact, which is temporary.
 The solve archive preserves inputs and evidence for rebuilding the bundle.
 The bundling workflow still reads Actions artifacts.
