@@ -955,7 +955,9 @@ hand, and check both the capped score and the full pegging total. A test of
 crib scoring must use cards where the rule matters, such as a four-card crib
 flush whose starter is of another suit. Keep the legacy adapter import lazy,
 since importing the simulator opens its SQLite cache in the caller's working
-directory.
+directory. The ladder's command line is an exception: importing
+`strength_ladder.py` loads the simulator through `generate_play_table.py`, so
+even `--help` opens that cache and its workers fork with the simulator loaded.
 
 A match (`artifact_pipeline/ladder_match.py`) plays deal pairs: two games on
 one pair seed with the seats swapped. Its standard error is the spread of the
@@ -983,12 +985,40 @@ must avoid concurrent unguarded imports that workers may need, including
 direct imports of the adapter. Run cache-using worker policies from a process
 that has not loaded the legacy simulator, since forking inherits SQLite
 state already initialized by the parent.
-Test concurrent matches with a mapped policy and run the worker body
-in-process for coverage. Workers reset and read their own decision counters.
+Test concurrent startup with stand-in workers and run the worker body
+in-process for coverage. Exercise real forks with a mapped policy from a
+single-threaded test process. Hold both locks in the parent to test that the
+child can acquire each one. Workers reset and read their own decision counters.
 Serial matches hold a lock across resets, games, and counter reads. Reset
 both locks in the child so it can start a match even if a parent thread
 holds either lock. The CFR policy's off-support calls sample its stored row,
 so report them apart from heuristic fallbacks.
+
+`python -m artifact_pipeline.strength_ladder` runs the ladder; its rungs share
+one discard rule so that a rung's edge over the one below is pegging alone.
+[The strength-ladder page](docs/strength-ladder.md) records a reproducible
+run with its input digests and commit. Tests need no real policy bundle:
+`test_fixed_policy_fixtures.make_bundle` builds a complete small one. A summary
+test needs an asymmetric match, because a fixture whose win rate is 50% cannot
+tell a row from its reverse. The commit hook's spelling checker rejects the
+name of unittest's membership assertion, so test membership with
+`assertTrue(item in container, ...)`.
+Hash the manifest bytes you load, not a second read of the file, and refuse
+an `--output` that is, sits in, or hard-links to a bundle file before any game
+starts. Check manifest-referenced files too, since a directory walk skips
+directory symlinks and some rungs skip loading parts of the bundle. Open the
+validated output directory before play and use its descriptor for the atomic
+replacement.
+Checking the parent path before a path-based rename leaves a race if that
+parent is redirected. Provide a pinned source rebuild for a recorded ladder
+whose downloaded inputs expire.
+
+A rank-only discard rule must not always keep the lowest suit of a kept rank:
+that biases suits and raised the hand-flush rate by about half, so the seat's
+discard stream picks the card. Quote the CFR policy's
+off-support share over non-forced calls, since forced calls never consult a
+row, and define off-support as zero opponent reach under the saved policy
+and prior, never as untrained or uncertified.
 
 ## Lint Configuration Expectations
 
@@ -1159,6 +1189,10 @@ Artifact-only discovery replaces the default coverage data. Append the root
 release acceptance and legacy ratchet tests before the combined local threshold;
 CI combines their default-suite data with artifact data instead.
 
+A published replay must name the commit that recorded it. A bundle pins the
+legacy file it was made with, and another checkout loads it only while it has
+that file or accepts it as an older source (Immutable External Dependency).
+
 Browser policy shards ([their format](docs/policy-shards.md)) read rows only
 through `SixLayerPolicy.menu_rows`, the one place that maps a menu record to
 its global row, offset and support byte, and find a menu's part of any other
@@ -1188,7 +1222,7 @@ apart from the certificate's code: the equality of their totals is evidence
 only while they are two computations. That total needs the four-of-a-kind
 hands, which have no rows, and Dealer's bound has the opposite sign. The
 exporter opens the bundle with `rows_only`, because the manifest pins the
-legacy engine's source and any later edit to that file otherwise blocks an
+legacy engine's source and a later edit to that file could otherwise block an
 export that has no fallback. The export keeps every row, including those the
 seat's own zero-count actions cannot reach: the app's review needs a row after
 a player leaves the policy, and the app must replay the solver's event rules

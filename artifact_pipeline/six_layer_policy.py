@@ -290,12 +290,14 @@ class SixLayerPolicy:
         manifest_path: str | Path,
         cache_limit: int = 64,
         *,
+        manifest_bytes: bytes | None = None,
         rows_only: bool = False,
     ):
         if not _integer(cache_limit) or cache_limit < 1:
             raise ValueError("Menu cache limit must be a positive integer")
         path = Path(manifest_path)
-        manifest_bytes = path.read_bytes()
+        if manifest_bytes is None:
+            manifest_bytes = path.read_bytes()
         manifest = parse_manifest(manifest_bytes)
         self._manifest_sha256 = hashlib.sha256(manifest_bytes).hexdigest()
         if (
