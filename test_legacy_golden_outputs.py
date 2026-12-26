@@ -15,18 +15,13 @@ assert the rules. A golden that changes because a bug was fixed is
 regenerated, and its diff is reviewed. Comparison is exact after normalizing
 timing figures in the simulator's performance lines and trailing newlines.
 
-Fixed defects: #267 (in the second, fourth, sixth and every other
-even-numbered hand, where the players have swapped roles, nested
-simulation-based play, simulation-based discard and the play coach received
-scores in the game's original seat order) changed cases B, C and E when it
-was fixed; their earlier files recorded the bug.
+Fixed defects:
 
-Known recorded defects:
-
-- #268: nested simulation-based play starts from the live score and then
-  replays the starter and earlier pegging, so heels and earlier pegging
-  points count twice. Case B shows the heels case; the pegging replay also
-  appears in case D's play run, case E and readme_552.
+- #267: after the players swapped roles, nested simulation-based play,
+  simulation-based discard and the play coach received scores in the game's
+  original seat order. The fix changed cases B, C and E.
+- #268: play rollouts now start from hand-start scores so they count the
+  replayed starter and earlier pegging once. The fix changed cases B and E.
 
 README smoke-test coverage. Case names carry the README line number each
 command had when the suite was written (2026-11-26):
@@ -838,6 +833,59 @@ def assert_case_matches_golden(test_case: unittest.TestCase, case_name: str) -> 
 
 
 class TestPositionTallies(unittest.TestCase):
+    def test_dealer_discard_rollouts_do_not_tally(self) -> None:
+        from simulate_cribbage_games import GameScoreResultsTallies
+
+        args = [
+            "--first-dealer-discard-based-on-simulations",
+            "1",
+            "--tally-start-of-hand-position-results",
+            "--unlimited-hands-per-game",
+            "--game-count",
+            "1",
+        ]
+        code = SEED_PREFIX.format(script_path=repr(str(SIMULATOR_SCRIPT)), args=args)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            result = subprocess.run(
+                [sys.executable, "-c", code],
+                cwd=temp_dir,
+                env={**os.environ, "PYTHONHASHSEED": "0", "PYTHONIOENCODING": "utf-8"},
+                encoding="utf-8",
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                check=False,
+                timeout=CASE_TIMEOUT_SECONDS,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertRegex(result.stdout, "in order to select discard")
+            # Rollouts hide play actions, so only outer hands show a starter.
+            # Count increments to catch unfinished rollouts that write zeros.
+            hands_played = result.stdout.count("Cut/starter card is:")
+            self.assertEqual(
+                result.stdout.count("game results tallies incremented to"),
+                hands_played,
+            )
+            # The CLI pickles its tally type as __main__.GameScoreResultsTallies.
+            with (
+                patch.object(
+                    sys.modules["__main__"],
+                    "GameScoreResultsTallies",
+                    GameScoreResultsTallies,
+                    create=True,
+                ),
+                shelve.open(
+                    os.path.join(temp_dir, TALLY_SHELF_NAME), flag="r"
+                ) as shelf,
+            ):
+                self.assertEqual(
+                    sum(shelf["0-0[D]"][:2]),
+                    1,
+                    "the opening position should record only the completed game",
+                )
+                self.assertEqual(len(shelf), hands_played)
+                for position, tally in shelf.items():
+                    self.assertEqual(sum(tally[:2]), 1, position)
+
     def test_discard_rollouts_leave_unvisited_position_unchanged(self) -> None:
         from simulate_cribbage_games import GameScoreResultsTallies, Tally
 
