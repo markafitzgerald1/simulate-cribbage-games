@@ -4,6 +4,7 @@ from copy import deepcopy
 import hashlib
 import json
 import os
+import shlex
 from pathlib import Path
 import subprocess
 import sys
@@ -322,7 +323,7 @@ class TestFixedPlayRelease(unittest.TestCase):
         shim.mkdir()
         (shim / "python").write_text(
             "#!/bin/sh\n"
-            f'{sys.executable} "$@" || exit\n'
+            f'{shlex.quote(sys.executable)} "$@" || exit\n'
             'case "$*" in *artifact_pipeline.play_lines*)\n'
             "  echo '{}' > expected_play_points.lines-v2.json ;;\n"
             "esac\n"
