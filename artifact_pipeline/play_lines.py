@@ -111,7 +111,7 @@ class OpeningLines:
                 lead,
                 stats.n,
                 round(stats.mean, 3) + 0.0 if stats.n >= 2 else None,
-                float(f"{stats.standard_error:.2g}") if stats.n >= 2 else None,
+                float(f"{stats.standard_error:.2g}") + 0.0 if stats.n >= 2 else None,
             ]
             if role == DEALER and version == 1:
                 counts = self.responses[lead]
@@ -195,6 +195,10 @@ def _finite_number(value: Any) -> TypeGuard[int | float]:
         return False
 
 
+def _is_negative_zero(value: int | float) -> bool:
+    return isinstance(value, float) and value == 0.0 and math.copysign(1.0, value) < 0.0
+
+
 def _restore_responses(saved: Any, lead_count: int) -> dict[int, int]:
     if not isinstance(saved, Mapping):
         raise ValueError("Missing or invalid opening response counts")
@@ -255,7 +259,12 @@ def _validate_rows(
         if count < 2:
             if mean is not None or error is not None:
                 raise ValueError("Thin cell statistics must be null")
-        elif not _finite_number(mean) or not _finite_number(error) or error < 0:
+        elif (
+            not _finite_number(mean)
+            or _is_negative_zero(mean)
+            or not _finite_number(error)
+            or error < 0
+        ):
             raise ValueError("Invalid conditional moments")
         if role_index == 0:
             if RANKS[lead] not in ranks:
