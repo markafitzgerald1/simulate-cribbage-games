@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -295,15 +296,15 @@ class TestFixedPlayRelease(unittest.TestCase):
         _write_lines(str(v1_path), str(means_path), complete)
         before_means = means_path.read_bytes()
         summary_path = self.root / "summary.md"
+        environment = os.environ | {
+            "PYTHONPATH": str(repo),
+            "MANIFEST_SHA256": self.pin,
+            "GITHUB_STEP_SUMMARY": str(summary_path),
+        }
         result = subprocess.run(
             ["bash", "-e", "-c", export["run"]],
             cwd=self.root,
-            env=os.environ
-            | {
-                "PYTHONPATH": str(repo),
-                "MANIFEST_SHA256": self.pin,
-                "GITHUB_STEP_SUMMARY": str(summary_path),
-            },
+            env=environment,
             capture_output=True,
             text=True,
             timeout=60,
@@ -315,6 +316,30 @@ class TestFixedPlayRelease(unittest.TestCase):
         decoded_v2 = decode_lines(v2_path.read_bytes(), before_means, version=2)
         self.assertEqual(decoded_v2["schema"], "expected-play-lines.v2")
         self.assertEqual(len(decoded_v2["entries"]), 1820)
+        good_v2 = v2_path.read_bytes()
+        v2_path.unlink()
+        shim = self.root / "shim"
+        shim.mkdir()
+        (shim / "python").write_text(
+            "#!/bin/sh\n"
+            f'{sys.executable} "$@" || exit\n'
+            'case "$*" in *artifact_pipeline.play_lines*)\n'
+            "  echo '{}' > expected_play_points.lines-v2.json ;;\n"
+            "esac\n"
+        )
+        (shim / "python").chmod(0o755)
+        corrupted = subprocess.run(
+            ["bash", "-e", "-c", export["run"]],
+            cwd=self.root,
+            env=environment | {"PATH": f"{shim}{os.pathsep}{environment['PATH']}"},
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        v2_path.write_bytes(good_v2)
+        self.assertNotEqual(corrupted.returncode, 0)
+        self.assertRegex(corrupted.stderr, "Invalid lines contract")
         broken_v2 = json.loads(v2_path.read_bytes())
         broken_v2["entries"][0][1][0][4] = [[0, 12999]]
         v2_path.write_text(json.dumps(broken_v2))

@@ -199,6 +199,11 @@ def _is_negative_zero(value: int | float) -> bool:
     return isinstance(value, float) and value == 0.0 and math.copysign(1.0, value) < 0.0
 
 
+def _signed_zero_int(token: str) -> int | float:
+    # An integer "-0" would otherwise lose the sign the contract rejects.
+    return -0.0 if token == "-0" else int(token)
+
+
 def _restore_responses(saved: Any, lead_count: int) -> dict[int, int]:
     if not isinstance(saved, Mapping):
         raise ValueError("Missing or invalid opening response counts")
@@ -284,7 +289,8 @@ def decode_lines(
 ) -> dict[str, Any]:
     """Validate pairing and positional cells; rejection means unavailable."""
     try:
-        return _decode_document(read_json(lines_bytes), means_bytes, version)
+        document = read_json(lines_bytes, _signed_zero_int)
+        return _decode_document(document, means_bytes, version)
     except (AttributeError, KeyError, TypeError, IndexError, OverflowError) as error:
         raise ValueError("Malformed lines document") from error
 

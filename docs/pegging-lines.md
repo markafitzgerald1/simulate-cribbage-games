@@ -153,8 +153,10 @@ and client output paths. Both generators default to v1. The `-v2` basename
 shown above selects v2. Write client means first, hash those exact on-disk
 bytes, then write the minified companion. Report minified bytes and reproducible
 gzip level-9 bytes (`mtime=0`). Both the play generation workflow and the
-fixed-policy measurement workflow export v2 from the same measurement after
-validating v1 and stage both versions in their Actions artifacts. Fixed-policy
+fixed-policy measurement workflow export v2 from the same measurement and stage
+both versions in their Actions artifacts. The generation workflow validates v1
+before exporting v2; the measurement workflow exports v2 and then verifies
+both. Fixed-policy
 bundle verification requires the corresponding schema under either standard
 filename. For custom filenames it uses the document's declared schema. It
 rebuilds the matching companion to verify the contents.

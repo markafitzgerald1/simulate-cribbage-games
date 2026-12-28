@@ -808,7 +808,7 @@ restarts at sample zero; completed statistics are reused without reconstruction.
 Inputs are not fetched by the CLI. Published schemas and
 `generate_play_table.py` retain their contracts.
 
-Exercise the bounded parallel CLI and all four exports offline:
+Exercise the bounded parallel CLI and all five exports offline:
 
 ```sh
 python -m scripts.run_fixed_play_smoke --output-dir dist/fixed-play-smoke

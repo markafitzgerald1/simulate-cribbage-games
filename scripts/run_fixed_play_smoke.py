@@ -1,4 +1,4 @@
-"""Exercise the bounded fixed-policy CLI and all four export paths offline."""
+"""Exercise the bounded fixed-policy CLI and all five export paths offline."""
 
 import argparse
 import hashlib

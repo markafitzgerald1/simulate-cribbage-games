@@ -579,7 +579,9 @@ class TestPlayLinesExport(unittest.TestCase):
         full, means, legacy = measured_fixture(self)
         data = build_lines(full, means, version=2)
         data["entries"][0][1].append([10, 1, None, None, [[0, 1]]])
-        self.assertEqual(decode_lines(json.dumps(data).encode(), means, version=2), data)
+        self.assertEqual(
+            decode_lines(json.dumps(data).encode(), means, version=2), data
+        )
         bad_thin = deepcopy(data)
         bad_thin["entries"][0][1][-1][2] = 0.0
         with self.assertRaisesRegex(ValueError, "Thin cell"):
@@ -591,6 +593,12 @@ class TestPlayLinesExport(unittest.TestCase):
                 ValueError, "moments"
             ):
                 decode_lines(json.dumps(neg_zero).encode(), means, version=version)
+            neg_zero["entries"][0][1][0][2] = "integer negative zero"
+            raw = json.dumps(neg_zero).replace('"integer negative zero"', "-0")
+            with self.subTest(version=version, token="-0"), self.assertRaisesRegex(
+                ValueError, "moments"
+            ):
+                decode_lines(raw.encode(), means, version=version)
 
     def test_export_uses_the_exact_released_measurement(self):
         full, means, _ = measured_fixture(self)
