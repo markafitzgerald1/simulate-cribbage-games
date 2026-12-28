@@ -51,11 +51,34 @@ def run_smoke(output_dir: Path) -> None:
             command.extend([f"--{flag}", str(path)])
         subprocess.run(command, check=True)
     means = paths["client-output"].read_bytes()
+    lines_v2_path = output_dir / "expected_play_points.lines-v2.json"
+    lines_v2_path.unlink(missing_ok=True)
+    subprocess.run(
+        [
+            sys.executable,
+            "-S",
+            "-m",
+            "artifact_pipeline.play_lines",
+            "--full",
+            str(paths["output"]),
+            "--means",
+            str(paths["client-output"]),
+            "--sidecar",
+            str(paths["uncertainty-output"]),
+            "--output",
+            str(lines_v2_path),
+        ],
+        check=True,
+    )
+    if paths["client-output"].read_bytes() != means:
+        raise ValueError("Client means changed during v2 export")
     sidecar = decode_sidecar(paths["uncertainty-output"].read_bytes(), means)
     lines = decode_lines(paths["lines-output"].read_bytes(), means)
+    lines_v2 = decode_lines(lines_v2_path.read_bytes(), means, version=2)
     if (
         sidecar["record_groups"]["totals"]["record_count"] != 42
         or len(lines["entries"]) != 21
+        or len(lines_v2["entries"]) != 21
     ):
         raise ValueError("Bounded export lost measured cells")
     if sidecar["provenance"]["decision_count_trained"] <= 0:
