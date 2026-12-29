@@ -257,8 +257,8 @@ class TestFixedPlayRelease(unittest.TestCase):
         by_name = {step["name"]: step for step in steps if "name" in step}
         export = by_name["Export and verify companions"]
         upload = by_name["Preserve the measured table and companions"]
-        self.assertIn(
-            "expected_play_points.lines-v2.json", upload["with"]["path"].split()
+        self.assertTrue(
+            "expected_play_points.lines-v2.json" in upload["with"]["path"].split()
         )
         complete = {}
         for hand in get_canonical_hands():
@@ -297,7 +297,20 @@ class TestFixedPlayRelease(unittest.TestCase):
         _write_lines(str(v1_path), str(means_path), complete)
         before_means = means_path.read_bytes()
         summary_path = self.root / "summary.md"
+        shim = self.root / "shim"
+        shim.mkdir()
+        (shim / "python").write_text(
+            "#!/bin/sh\n"
+            f'{shlex.quote(sys.executable)} "$@" || exit\n'
+            'if [ "$CORRUPT_LINES" != 1 ]; then exit 0; fi\n'
+            'case "$*" in *artifact_pipeline.play_lines*)\n'
+            "  echo '{}' > expected_play_points.lines-v2.json ;;\n"
+            "esac\n"
+        )
+        (shim / "python").chmod(0o755)
         environment = os.environ | {
+            "CORRUPT_LINES": "0",
+            "PATH": f"{shim}{os.pathsep}{os.environ['PATH']}",
             "PYTHONPATH": str(repo),
             "MANIFEST_SHA256": self.pin,
             "GITHUB_STEP_SUMMARY": str(summary_path),
@@ -313,26 +326,16 @@ class TestFixedPlayRelease(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(means_path.read_bytes(), before_means)
-        self.assertIn("Play lines:", result.stdout)
+        self.assertRegex(result.stdout, "Play lines:")
         decoded_v2 = decode_lines(v2_path.read_bytes(), before_means, version=2)
         self.assertEqual(decoded_v2["schema"], "expected-play-lines.v2")
         self.assertEqual(len(decoded_v2["entries"]), 1820)
         good_v2 = v2_path.read_bytes()
         v2_path.unlink()
-        shim = self.root / "shim"
-        shim.mkdir()
-        (shim / "python").write_text(
-            "#!/bin/sh\n"
-            f'{shlex.quote(sys.executable)} "$@" || exit\n'
-            'case "$*" in *artifact_pipeline.play_lines*)\n'
-            "  echo '{}' > expected_play_points.lines-v2.json ;;\n"
-            "esac\n"
-        )
-        (shim / "python").chmod(0o755)
         corrupted = subprocess.run(
             ["bash", "-e", "-c", export["run"]],
             cwd=self.root,
-            env=environment | {"PATH": f"{shim}{os.pathsep}{environment['PATH']}"},
+            env=environment | {"CORRUPT_LINES": "1"},
             capture_output=True,
             text=True,
             timeout=60,
@@ -355,6 +358,18 @@ class TestFixedPlayRelease(unittest.TestCase):
                 self.pin,
                 13000,
             )
+
+    def test_failed_export_preserves_previous_v2(self):
+        previous = self.root / "expected_play_points.lines-v2.json"
+        previous.write_bytes(b"previous")
+        (self.root / "expected_play_points.client.json").write_bytes(b"means")
+        failure = subprocess.CalledProcessError(1, "play_lines")
+        with patch(
+            "scripts.run_fixed_play_smoke.subprocess.run", side_effect=[None, failure]
+        ):
+            with self.assertRaises(subprocess.CalledProcessError):
+                run_smoke(self.root)
+        self.assertEqual(previous.read_bytes(), b"previous")
 
     def test_bounded_offline_cli_and_export(self):
         destination = self.root / "smoke"

@@ -290,10 +290,14 @@ class MeasureFixedPlayWorkflowTest(unittest.TestCase):
             r'verify_fixed_play_bundle \\\n  --policy-manifest-sha256 "\$MANIFEST_SHA256" --release-samples 13000 \\\n  --lines expected_play_points\.lines-v2\.json\n',
         )
         self.assertRegex(verify["run"], r'(?m)^test "\$before" = "\$after"$')
-        self.assertLess(
-            verify["run"].index("expected_play_points.lines-v2.json"),
-            verify["run"].index('test "$before" = "$after"'),
-        )
+        commands = verify["run"].splitlines()
+        digest = "sha256sum expected_play_points.client.json | cut -d' ' -f1"
+        before = commands.index(f'before="$({digest})"')
+        after = commands.index(f'after="$({digest})"')
+        export = commands.index("  --output expected_play_points.lines-v2.json")
+        self.assertLess(before, export)
+        self.assertLess(export, after)
+        self.assertLess(after, commands.index('test "$before" = "$after"'))
         for step in self.steps[:-1]:
             self.assertNotIn("continue-on-error", step)
             if step.get("name") not in (
