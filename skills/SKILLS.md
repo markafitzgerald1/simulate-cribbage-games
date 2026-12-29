@@ -425,6 +425,10 @@ updates behind bounded Dependabot ignores so later releases prompt a fresh
 compatibility check. React, React DOM and their type packages move together;
 `react-helmet` also brings a `react-side-effect` React peer constraint.
 
+Verify dependency removals with `npm ci` and a production build in an isolated
+clone with no `node_modules` in any parent directory. A nested worktree can
+resolve a removed package from the parent checkout and hide a broken build.
+
 TypeScript 6 needs explicit `node` and `jest` entries in `compilerOptions.types`
 for the simulator and test globals. Generate CSS declarations before compiling
 or collecting coverage. When migrating ESLint recommended presets, retain prior
