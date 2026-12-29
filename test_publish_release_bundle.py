@@ -15,7 +15,6 @@ from urllib.parse import parse_qs, urlsplit
 
 from scripts.publish_release_bundle import GitHub, main, publish
 
-
 TOKEN = "offline-token"
 NOTES = "Measured policy and promotion gate results\n"
 TRANSPORT = "scripts.publish_release_bundle.urlopen"
@@ -23,7 +22,8 @@ TRANSPORT = "scripts.publish_release_bundle.urlopen"
 
 class OfflineAPI:
     def __init__(self):
-        self.releases = {"play": dict(id="play", draft=False, assets=["old"])}
+        self.releases = {"play": dict(id=1, draft=False, assets=["old"])}
+        self.by_id = {"1": self.releases["play"]}
         self.calls = []
         self.fault = (0, False)
         self.corrupt = None
@@ -62,7 +62,7 @@ class OfflineAPI:
             assert isinstance(request.data, BufferedReader)
             content = request.data.read()
             assert request.get_header("Content-length") == str(len(content))
-            release = self.releases[key.split("/")[0]]
+            release = self.by_id[key.split("/")[0]]
             name = parse_qs(route.query)["name"][0]
             assert release["draft"] and all(
                 a["name"] != name for a in release["assets"]
@@ -79,19 +79,24 @@ class OfflineAPI:
             self.check_target(request, fields.get("target_commitish"))
             tag = fields["tag_name"]
             assert tag not in self.releases
-            upload = f"https://uploads.github.com/releases/{tag}/assets{{?name,label}}"
-            result = self.releases[tag] = dict(
-                id=tag, assets=[], upload_url=upload, **fields
+            number = len(self.by_id) + 1
+            upload = (
+                f"https://uploads.github.com/releases/{number}/assets{{?name,label}}"
+            )
+            result = self.by_id[str(number)] = self.releases[tag] = dict(
+                id=number, assets=[], upload_url=upload, **fields
             )
         elif method == "PATCH":
-            result = self.releases[key]
+            result = self.by_id[key]
             self.check_target(
                 request, fields.get("target_commitish", result.get("target_commitish"))
             )
-            if self.corrupt != "pointer" or key != "play-current":
+            if self.corrupt != "pointer" or result["tag_name"] != "play-current":
                 result.update(fields)
             if self.corrupt == "publish" and "draft" in fields:
                 result["assets"].pop()
+            if self.corrupt == "published digest" and "draft" in fields:
+                result["assets"][0]["digest"] = "sha256:" + "0" * 64
         elif key.startswith("tags/"):
             match = self.releases.get(key.removeprefix("tags/"))
             result = match if match and not match["draft"] else None
@@ -100,7 +105,7 @@ class OfflineAPI:
             if result is None:
                 raise HTTPError(request.full_url, 404, "release missing", {}, None)
         else:
-            result = deepcopy(self.releases[key])
+            result = deepcopy(self.by_id[key])
             if self.corrupt == "draft flag":
                 result["draft"] = False
             if self.corrupt == "extra starter":
@@ -110,6 +115,8 @@ class OfflineAPI:
             if self.corrupt == "asset state":
                 # Keep the digest so only the state check can catch it.
                 result["assets"][0]["state"] = "starter"
+            if self.corrupt == "draft digest":
+                result["assets"][0]["digest"] = "sha256:" + "0" * 64
         if self.fault == (len(self.calls), True):
             raise KeyboardInterrupt()
         return BytesIO(json.dumps(result).encode() if result is not None else b"")
@@ -174,7 +181,7 @@ class TestPublication(unittest.TestCase):
             if a["state"] == "uploaded"
         }
         self.assertEqual(manifest["assets"], inventory)
-        return snapshot["id"]
+        return snapshot["tag_name"]
 
     def test_recovery_at_each_boundary(self):
         for first in (True, False):
@@ -212,6 +219,8 @@ class TestPublication(unittest.TestCase):
     def test_mismatch_refuses_publication(self):
         for phase in (
             "upload",
+            "draft digest",
+            "published digest",
             "draft flag",
             "extra starter",
             "asset state",
@@ -224,7 +233,9 @@ class TestPublication(unittest.TestCase):
                     self.publish(api, b"new")
                 self.assertIsNone(self.current(api))
                 snapshot = next(r for tag, r in api.releases.items() if tag != "play")
-                self.assertEqual(snapshot["draft"], phase != "publish")
+                self.assertEqual(
+                    snapshot["draft"], phase not in ("publish", "published digest")
+                )
 
     def test_retry_rechecks_the_assets_named_by_the_pointer(self):
         api = OfflineAPI()

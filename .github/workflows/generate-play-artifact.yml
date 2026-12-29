@@ -30,6 +30,8 @@ concurrency:
 
 jobs:
   generate-table:
+    outputs:
+      manifest: ${{ steps.hash.outputs.manifest }}
     runs-on: ubuntu-latest
     # Hard stop well under the 6 h Actions ceiling: the capped run finishes in
     # ~3-5 h, so 330 min fails fast (and clearly) if a runner is far slower than
@@ -182,6 +184,17 @@ jobs:
           python -c 'import json; from artifact_pipeline.promotion_gate import release_summary; print(release_summary(json.load(open("expected_play_points.json"))["__metadata__"]))' > expected_play_points.gate.md
           cat expected_play_points.gate.md
 
+      - name: Record generated files
+        id: hash
+        run: |
+          {
+            echo 'manifest<<EOF'
+            sha256sum expected_play_points.json expected_play_points.client.json \
+              expected_play_points.uncertainty.json expected_play_points.lines.json \
+              expected_play_points.lines-v2.json expected_play_points.gate.md
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
+
       - name: Upload promotion gate summary
         uses: actions/upload-artifact@v7
         with:
@@ -239,6 +252,12 @@ jobs:
         with:
           name: expected-play-points-gate
           path: candidate
+
+      - name: Verify generated files
+        working-directory: candidate
+        env:
+          MANIFEST: ${{ needs.generate-table.outputs.manifest }}
+        run: 'sha256sum -c - <<< "$MANIFEST"'
 
       - name: Publish play snapshot
         env:

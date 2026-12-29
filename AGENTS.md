@@ -704,6 +704,9 @@ mean/SE, and hash exact client means bytes. Published rounded SEs are not
 checkpoint moments. The generation job stages both schemas and the release
 snapshot carries v1. Follow the lines contract before publishing v2 with its
 paired assets. Keep the companion in the same release snapshot as its means.
+Both opening lines schemas can carry the same means digest. Verify downloads
+against the generation job's manifest, including the gate summary, before
+publishing so a schema swap or changed reply cannot pass on that digest alone.
 For play generation, verify exact draft and published inventories before
 advancing the channel pointer. Serialize writers and retain prior snapshots
 so readers can finish fetching the release they resolved.

@@ -396,8 +396,26 @@ class TestPlayReleaseWorkflow(unittest.TestCase):
         return shlex.split(self.generate[name]["run"].replace("\\\n", ""))
 
     def test_release_uses_one_bundle_publisher(self) -> None:
-        actions = [step.get("uses", "") for step in self.release.values()]
-        self.assertFalse(any("release" in action for action in actions))
+        steps = self.workflow["jobs"]["release-artifact"]["steps"]
+        self.assertEqual(
+            [(step["name"], step.get("uses", "").partition("@")[0]) for step in steps],
+            [
+                ("Require main exactly", ""),
+                ("Check out publisher", "actions/checkout"),
+                ("Set up publisher Python", "actions/setup-python"),
+                ("Download full table", "actions/download-artifact"),
+                ("Download lean client table", "actions/download-artifact"),
+                ("Download uncertainty sidecar", "actions/download-artifact"),
+                ("Download opening lines", "actions/download-artifact"),
+                ("Download promotion gate summary", "actions/download-artifact"),
+                ("Verify generated files", ""),
+                ("Publish play snapshot", ""),
+            ],
+        )
+        self.assertEqual(
+            [step["name"] for step in steps if "run" in step],
+            ["Require main exactly", "Verify generated files", "Publish play snapshot"],
+        )
         publish = self.release["Publish play snapshot"]
         self.assertEqual(publish["env"], {"GH_TOKEN": "${{ github.token }}"})
         command = publish["run"].replace("\\\n", "").strip()
@@ -428,6 +446,66 @@ class TestPlayReleaseWorkflow(unittest.TestCase):
                 "expected_play_points.client.json",
             ],
         )
+
+    def test_release_checks_every_generated_file(self) -> None:
+        generate = self.workflow["jobs"]["generate-table"]
+        self.assertEqual(
+            generate["outputs"]["manifest"], "${{ steps.hash.outputs.manifest }}"
+        )
+        record = self.generate["Record generated files"]
+        self.assertEqual(record["id"], "hash")
+        self.assertGreater(
+            list(self.generate).index(record["name"]),
+            list(self.generate).index("Summarize promotion gate"),
+        )
+        verify = self.release["Verify generated files"]
+        self.assertEqual(
+            verify,
+            {
+                "name": "Verify generated files",
+                "working-directory": "candidate",
+                "env": {"MANIFEST": "${{ needs.generate-table.outputs.manifest }}"},
+                "run": 'sha256sum -c - <<< "$MANIFEST"',
+            },
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            files = [
+                Path(folder) / f"expected_play_points{suffix}"
+                for suffix in (
+                    ".json",
+                    ".client.json",
+                    ".uncertainty.json",
+                    ".lines.json",
+                    ".lines-v2.json",
+                    ".gate.md",
+                )
+            ]
+            for path in files:
+                path.write_text(path.name)
+            output = Path(folder) / "output"
+            subprocess.run(
+                ["bash", "-ec", record["run"]],
+                cwd=folder,
+                check=True,
+                env=dict(os.environ, GITHUB_OUTPUT=str(output)),
+            )
+            start, *lines, end = output.read_text().splitlines()
+            self.assertEqual(start, f"manifest<<{end}")
+            for changed in [None, *files]:
+                with self.subTest(changed=changed):
+                    if changed:
+                        changed.write_text("changed")
+                    result = subprocess.run(
+                        ["bash", "-ec", verify["run"]],
+                        cwd=folder,
+                        capture_output=True,
+                        env=dict(os.environ, MANIFEST="\n".join(lines)),
+                    )
+                    self.assertEqual(
+                        result.returncode == 0, changed is None, result.stderr
+                    )
+                    if changed:
+                        changed.write_text(changed.name)
 
     def test_release_guards_checkout_and_isolates_each_download(self) -> None:
         self.assertEqual(next(iter(self.release)), "Require main exactly")
