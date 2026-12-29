@@ -20,9 +20,9 @@ Pone   plays 4♣ for 4 ([4♣])
 Dealer plays 9♠ for 13 ([4♣,9♠])
 Enter the card to play (legal plays = [J♥,5♣,6♠]): Enter the card to play (legal plays = [J♥,5♣,6♠]): Enter the card to play (legal plays = [J♥,5♣,6♠]): Enter the card to play (legal plays = [J♥,5♣,6♠]): (Static play coach would have played the same card as user did.)
 Simulating each of the 3 possible pone plays 10 times in order to select the play:
-6♠ first play:   +0.000 ±  0.000 game points;   -2.200 ±  0.867 Δ-peg +   +6.700 ±  1.983 Δ-hand +   -4.000 ±  0.773 crib =   +0.500 ±  1.607 overall
-5♣ first play:   -0.111 ±  0.218 game points;   -2.222 ±  0.911 Δ-peg +   +5.222 ±  2.669 Δ-hand +   -3.444 ±  1.270 crib =   -0.444 ±  2.850 overall
-J♥ first play:   -0.273 ±  0.276 game points;   -2.818 ±  1.467 Δ-peg +   +4.273 ±  2.116 Δ-hand +   -1.909 ±  0.855 crib =   -0.455 ±  2.567 overall
+6♠ first play:   +0.000 ±  0.000 game points;   -1.900 ±  0.797 Δ-peg +   +3.900 ±  1.812 Δ-hand +   -2.600 ±  1.139 crib =   -0.600 ±  1.942 overall
+5♣ first play:   -0.100 ±  0.196 game points;   -2.300 ±  0.971 Δ-peg +   +7.400 ±  2.111 Δ-hand +   -4.000 ±  0.773 crib =   +1.100 ±  2.452 overall
+J♥ first play:   -0.200 ±  0.261 game points;   -2.100 ±  1.531 Δ-peg +   +4.800 ±  2.423 Δ-hand +   -2.600 ±  1.176 crib =   +0.100 ±  2.452 overall
 (Dynamic play coach disagrees with static play coach and would have instead played: 6♠.)
 Pone   plays 5♣ for 18 ([4♣,9♠,5♣])
 Dealer plays 5♦ for 23 ([4♣,9♠,5♣,5♦])
@@ -54,19 +54,19 @@ Cut/starter card is: Q♣
 Pone   plays 2♥ for 2 ([2♥])
 Enter the card to play (legal plays = [J♥,J♦,T♠,4♠]): Enter the card to play (legal plays = [J♥,J♦,T♠,4♠]): Enter the card to play (legal plays = [J♥,J♦,T♠,4♠]): Enter the card to play (legal plays = [J♥,J♦,T♠,4♠]): Enter the card to play (legal plays = [J♥,J♦,T♠,4♠]): Enter the card to play (legal plays = [J♥,J♦,T♠,4♠]): Enter the card to play (legal plays = [J♥,J♦,T♠,4♠]): Enter the card to play (legal plays = [J♥,J♦,T♠,4♠]): Enter the card to play (legal plays = [J♥,J♦,T♠,4♠]): Enter the card to play (legal plays = [J♥,J♦,T♠,4♠]): Enter the card to play (legal plays = [J♥,J♦,T♠,4♠]): Enter the card to play (legal plays = [J♥,J♦,T♠,4♠]): Enter the card to play (legal plays = [J♥,J♦,T♠,4♠]): Enter the card to play (legal plays = [J♥,J♦,T♠,4♠]): Enter the card to play (legal plays = [J♥,J♦,T♠,4♠]): Enter the card to play (legal plays = [J♥,J♦,T♠,4♠]): Enter the card to play (legal plays = [J♥,J♦,T♠,4♠]): Enter the card to play (legal plays = [J♥,J♦,T♠,4♠]): Enter the card to play (legal plays = [J♥,J♦,T♠,4♠]): Enter the card to play (legal plays = [J♥,J♦,T♠,4♠]): Enter the card to play (legal plays = [J♥,J♦,T♠,4♠]): Enter the card to play (legal plays = [J♥,J♦,T♠,4♠]): Enter the card to play (legal plays = [J♥,J♦,T♠,4♠]): Enter the card to play (legal plays = [J♥,J♦,T♠,4♠]): Enter the card to play (legal plays = [J♥,J♦,T♠,4♠]): (Static play coach would have instead played: J♥.)
 Simulating each of the 4 possible dealer plays 10 times in order to select the play:
-J♥ first play:   +0.600 ±  0.523 game points;   -0.300 ±  2.148 Δ-peg +   +1.600 ±  1.101 Δ-hand +   +0.000 ±  0.000 crib =   +1.300 ±  2.046 overall
-J♦ first play:   +0.778 ±  0.436 game points;   +0.444 ±  2.120 Δ-peg +   +1.000 ±  1.178 Δ-hand +   +0.000 ±  0.000 crib =   +1.444 ±  1.536 overall
-T♠ first play:   +0.800 ±  0.392 game points;   +1.100 ±  1.384 Δ-peg +   +1.200 ±  1.124 Δ-hand +   +0.000 ±  0.000 crib =   +2.300 ±  1.133 overall
-4♠ first play:   +0.818 ±  0.356 game points;   +0.818 ±  1.647 Δ-peg +   +1.455 ±  0.891 Δ-hand +   +0.000 ±  0.000 crib =   +2.273 ±  1.124 overall
+J♥ first play:   +0.200 ±  0.640 game points;   -1.100 ±  1.764 Δ-peg +   +1.100 ±  1.289 Δ-hand +   +0.000 ±  0.000 crib =   -0.000 ±  2.024 overall
+J♦ first play:   +1.000 ±  0.000 game points;   +0.400 ±  1.806 Δ-peg +   +1.800 ±  1.085 Δ-hand +   +0.000 ±  0.000 crib =   +2.200 ±  1.004 overall
+T♠ first play:   +1.000 ±  0.000 game points;   +0.800 ±  1.595 Δ-peg +   +1.800 ±  1.004 Δ-hand +   +0.000 ±  0.000 crib =   +2.600 ±  0.728 overall
+4♠ first play:   +1.000 ±  0.000 game points;   +2.400 ±  1.407 Δ-peg +   +0.800 ±  0.762 Δ-hand +   +0.000 ±  0.000 crib =   +3.200 ±  0.762 overall
 (Dynamic play coach agrees with static play coach and also would have instead played: J♥.)
 Dealer plays 4♠ for 6 ([2♥,4♠])
 Pone   plays Q♦ for 16 ([2♥,4♠,Q♦])
 Enter the card to play (legal plays = [J♥,J♦,T♠]): Enter the card to play (legal plays = [J♥,J♦,T♠]): Enter the card to play (legal plays = [J♥,J♦,T♠]): Enter the card to play (legal plays = [J♥,J♦,T♠]): Enter the card to play (legal plays = [J♥,J♦,T♠]): Enter the card to play (legal plays = [J♥,J♦,T♠]): Enter the card to play (legal plays = [J♥,J♦,T♠]): Enter the card to play (legal plays = [J♥,J♦,T♠]): Enter the card to play (legal plays = [J♥,J♦,T♠]): Enter the card to play (legal plays = [J♥,J♦,T♠]): Enter the card to play (legal plays = [J♥,J♦,T♠]): Enter the card to play (legal plays = [J♥,J♦,T♠]): Enter the card to play (legal plays = [J♥,J♦,T♠]): Enter the card to play (legal plays = [J♥,J♦,T♠]): Enter the card to play (legal plays = [J♥,J♦,T♠]): Enter the card to play (legal plays = [J♥,J♦,T♠]): Enter the card to play (legal plays = [J♥,J♦,T♠]): Enter the card to play (legal plays = [J♥,J♦,T♠]): Enter the card to play (legal plays = [J♥,J♦,T♠]): Enter the card to play (legal plays = [J♥,J♦,T♠]): Enter the card to play (legal plays = [J♥,J♦,T♠]): Enter the card to play (legal plays = [J♥,J♦,T♠]): Enter the card to play (legal plays = [J♥,J♦,T♠]): Enter the card to play (legal plays = [J♥,J♦,T♠]): (Static play coach would have instead played: J♥.)
 Simulating each of the 3 possible dealer plays 10 times in order to select the play:
-J♥ first play:   +0.778 ±  0.436 game points;   +1.000 ±  1.265 Δ-peg +   +1.222 ±  1.021 Δ-hand +   +0.000 ±  0.000 crib =   +2.222 ±  1.256 overall
-T♠ first play:   +0.800 ±  0.392 game points;   -0.600 ±  0.666 Δ-peg +   +2.100 ±  0.944 Δ-hand +   +0.000 ±  0.000 crib =   +1.500 ±  0.935 overall
-J♦ first play:   +1.000 ±  0.000 game points;   -0.727 ±  1.155 Δ-peg +   +2.545 ±  0.406 Δ-hand +   +0.000 ±  0.000 crib =   +1.818 ±  0.869 overall
-(Dynamic play coach agrees with static play coach and also would have instead played: J♥.)
+T♠ first play:   +0.600 ±  0.523 game points;   -0.100 ±  0.742 Δ-peg +   +1.600 ±  1.246 Δ-hand +   +0.000 ±  0.000 crib =   +1.500 ±  1.282 overall
+J♦ first play:   +0.800 ±  0.392 game points;   +0.200 ±  0.915 Δ-peg +   +1.900 ±  0.989 Δ-hand +   +0.000 ±  0.000 crib =   +2.100 ±  1.072 overall
+J♥ first play:   +1.000 ±  0.000 game points;   -0.600 ±  1.176 Δ-peg +   +2.400 ±  0.320 Δ-hand +   +0.000 ±  0.000 crib =   +1.800 ±  0.960 overall
+(Dynamic play coach would have played the same card as user did.)
 Dealer plays T♠ for 26 ([2♥,4♠,Q♦,T♠])
 Pone   plays 2♠ for 28 ([2♥,4♠,Q♦,T♠,2♠])
 Press enter to say Go: Dealer says 'Go'

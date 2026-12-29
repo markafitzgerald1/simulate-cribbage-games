@@ -3,6 +3,7 @@
 import contextlib
 import io
 import itertools
+import random
 import sys
 import threading
 import time
@@ -19,9 +20,16 @@ NO_STORE = cast(Any, {})
 PONE_KEPT = sim.parse_cards("KS,QS,AH,AC")
 
 
-def _simulate(dealer_kept: str):
+def _simulate(
+    dealer_kept: str,
+    cut="2H",
+    dealer_score=0,
+    history=HISTORY,
+    candidate=None,
+    simulations=None,
+):
     fixed = PONE_KEPT + sim.parse_cards(dealer_kept)
-    starter = sim.Card.from_string("2H")
+    starter = sim.Card.from_string(cut)
     with contextlib.redirect_stdout(io.StringIO()):
         return sim.simulate_game(
             [],
@@ -38,9 +46,9 @@ def _simulate(dealer_kept: str):
             None,
             False,
             sim.DEFAULT_SELECT_PLAY,
-            None,
+            simulations,
             sim.DEFAULT_SELECT_PLAY,
-            None,
+            simulations,
             None,
             None,
             False,
@@ -53,9 +61,9 @@ def _simulate(dealer_kept: str):
             itertools.cycle(()),
             set(),
             sim.Points(0),
-            sim.Points(0),
-            None,
-            list(HISTORY),
+            sim.Points(dealer_score),
+            candidate,
+            list(history),
             True,
         )
 
@@ -66,6 +74,31 @@ class TestReplayedGo(unittest.TestCase):
 
     def test_deal_that_could_not_play_is_accepted(self) -> None:
         self.assertIsNotNone(_simulate("KD,5D,7C,8C"))
+
+    def test_winning_cut_cannot_supply_a_replay_sample(self) -> None:
+        self.assertIsNone(_simulate("KD,5D,7C,8C", "JH", 119))
+        self.assertIsNotNone(_simulate("KD,5D,7C,8C", "JH", 119, []))
+
+    def test_winning_pair_must_leave_no_actions_pending(self) -> None:
+        pair = HISTORY[:2]
+        self.assertIsNone(_simulate("KD,5D,7C,8C", dealer_score=119))
+        self.assertIsNone(
+            _simulate("KD,5D,7C,8C", "2H", 119, pair, sim.Card.from_string("QS"))
+        )
+        self.assertIsNotNone(_simulate("KD,5D,7C,8C", "2H", 119, pair))
+
+    def test_winning_candidate_precedes_a_fresh_rollout(self) -> None:
+        with patch.object(sim, "play_based_on_simulation", side_effect=AssertionError):
+            result = _simulate("KD,5D,7C,8C", "2H", 119, HISTORY[:1], HISTORY[1], 1)
+        self.assertEqual(result.score.first_dealer_play, 2)
+
+    def test_over_count_candidate_is_skipped_without_redrawing(self) -> None:
+        result = _simulate(
+            "KD,5D,7C,8C", history=HISTORY[:3], candidate=sim.Card.from_string("5D")
+        )
+        self.assertTrue(
+            result.non_kept_card_kept_or_non_kept_initial_played_card_played
+        )
 
     def test_history_no_deal_can_fit_stops_with_an_error(self) -> None:
         with contextlib.redirect_stdout(io.StringIO()):
@@ -114,18 +147,24 @@ class TestReplayedGo(unittest.TestCase):
 
 
 class TestRedrawKeepsThePostInitialPlay(unittest.TestCase):
+    def test_mixed_rejections_keep_both_plays(self) -> None:
+        with patch.object(sim, "random", random.Random(1)):
+            self.check_samples("", sim.Card.from_string("6D"))
+
     def test_each_possible_play_is_simulated_as_often_as_asked(self) -> None:
-        dealt = sim.parse_cards("KS,QS,AH,9C")
-        statistics: Any = {}
         simulate_game = sim.simulate_game
         calls = itertools.count()
 
         def reject_every_other_deal(*args):
             return simulate_game(*args) if next(calls) % 2 else None
 
-        with contextlib.redirect_stdout(io.StringIO()), patch.object(
-            sim, "simulate_game", reject_every_other_deal
-        ):
+        with patch.object(sim, "simulate_game", reject_every_other_deal):
+            self.check_samples("2C,TD,JD,KC", None)
+
+    def check_samples(self, dealer, starter):
+        dealt = sim.parse_cards("KS,QS,AH,9C")
+        statistics: Any = {}
+        with contextlib.redirect_stdout(io.StringIO()):
             sim.simulate_games(
                 2,
                 2,
@@ -135,9 +174,8 @@ class TestRedrawKeepsThePostInitialPlay(unittest.TestCase):
                 list(dealt),
                 [],
                 list(dealt),
-                # Named in full, so only the patched rejections redraw.
-                sim.parse_cards("2C,TD,JD,KC"),
-                None,
+                sim.parse_cards(dealer) if dealer else [],
+                starter,
                 [*sim.parse_cards("KS,2C,QS"), sim.Go()],
                 statistics,
                 threading.Lock(),
@@ -177,20 +215,28 @@ class TestRedrawKeepsThePostInitialPlay(unittest.TestCase):
 
 
 class TestRareHistoryIsNotGivenUpOn(unittest.TestCase):
-    def test_more_than_ten_thousand_redraws_still_finish(self) -> None:
+    def test_last_allowed_attempt_and_reset(self) -> None:
+        self.run_attempts(2, 200_000)
+
+    def test_stops_on_rejection_two_hundred_thousand(self) -> None:
+        with self.assertRaisesRegex(ValueError, "200000"):
+            self.run_attempts(1, 200_001)
+
+    def run_attempts(self, games, accept_every):
         simulate_game = sim.simulate_game
-        calls = itertools.count()
+        calls = itertools.count(1)
 
         def accept_after_many(*args):
-            return simulate_game(*args) if next(calls) == 20_000 else None
+            return simulate_game(*args) if next(calls) % accept_every == 0 else None
 
         statistics: Any = {}
+        self.addCleanup(lambda: self.assertEqual(next(calls) - 1, games * 200_000))
         with contextlib.redirect_stdout(io.StringIO()), patch.object(
             sim, "simulate_game", accept_after_many
         ):
             sim.simulate_games(
-                1,
-                1,
+                games,
+                games,
                 1,
                 sim.Points(0),
                 sim.Points(0),

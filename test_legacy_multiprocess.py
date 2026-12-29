@@ -106,6 +106,16 @@ class TestLegacyMultiprocessRun(unittest.TestCase):
         self.assertTrue(lines[-1].startswith(completion), result.stdout)
         return result
 
+    def test_worker_failure_prevents_success_summary(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            with shelve.open(os.path.join(directory, TALLY_SHELF), flag="c"):
+                pass
+            # A fifth kept card violates the worker's replay precondition.
+            result = run_two_workers(directory, "--initial-play-actions", "AC")
+        self.assertRegex(result.stderr, "kept cards expected")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("games with 2 worker processes", result.stdout)
+
     def test_empty_shelf(self) -> None:
         # The README's setup creates an empty shelf, which compared equal to
         # the empty statistics proxy and was swapped for the shelf's path.

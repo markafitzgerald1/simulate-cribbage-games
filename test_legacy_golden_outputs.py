@@ -751,9 +751,9 @@ class TestPlayRolloutScores(unittest.TestCase):
             "--game-count",
             "1",
             "--initial-pone-score",
-            "75",
+            "86",
             "--initial-dealer-score",
-            "103",
+            "84",
             "--unlimited-hands-per-game",
         ]
         for play_args, scripted_input in (
@@ -765,10 +765,16 @@ class TestPlayRolloutScores(unittest.TestCase):
                     "4",
                 ],
                 # Use the same plays as the automated run, including Go prompts.
-                "9S\nAH\nAD\n\n5D\n" "QD\nQS\n\nTD\nKC\n\n" "AH\nKD\n",
+                "5H\n5S\n\nKD\n\nQC\n" "TH\n9D\n\n4D\nAD\n" "8C\n6D\n",
             ),
         ):
-            with self.subTest(play_args=play_args):
+            with (
+                self.subTest(play_args=play_args),
+                patch(
+                    f"{__name__}.SEED_PREFIX",
+                    SEED_PREFIX.replace("random.seed(12345)", "random.seed(210)"),
+                ),
+            ):
                 returncode, output = run_seeded_simulator(
                     args + play_args, scripted_input
                 )
@@ -779,13 +785,13 @@ class TestPlayRolloutScores(unittest.TestCase):
                 )
                 self.assertTrue(second_hand_end, output)
                 # The third hand restores the original seat order. Pone scores
-                # two for fifteen and Dealer pairs the king to win from 119.
+                # two for fifteen and Dealer pairs the six to win from 119.
                 self.assertRegex(
                     third_hand,
                     r"!15 for 2 points for Pone\. \[109-119\]\n"
                     r"(?:Enter the card to play[^\n]*\n)?"
                     r"Simulating each of the 3 possible dealer plays[^\n]*\n"
-                    r"K♦ first play:\s+-1\.000 ±\s+0\.000 game points;"
+                    r"6♦ first play:\s+-1\.000 ±\s+0\.000 game points;"
                     r"\s+\+0\.000 ±\s+0\.000 Δ-peg",
                 )
                 self.assertRegex(

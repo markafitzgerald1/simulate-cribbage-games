@@ -513,7 +513,11 @@ off hides such bugs, so a test of one must write the bytecode itself.
 heuristic function with the legacy file an approved CFR bundle was made with, so
 a legacy fix outside the heuristic must not add a module-level name or change a
 class, or the bundle stops loading. `simulate_game` returns `None` for a deal
-that could have played where a replayed initial play action says "Go".
+that fails the requested keeps, contradicts a replayed "Go", or ends before
+the replay and candidate are reached. These redraws share the 200,000 limit
+and retain the candidate. Only a candidate exceeding 31 advances the cycle
+without a sample. Exhaustion does not prove a history physically impossible,
+since the discard policy can exclude every legal completion.
 
 When artifact-pipeline comparisons call into `simulate_cribbage_games.py`, first
 add focused coverage for every legacy function, class, constant, and execution
