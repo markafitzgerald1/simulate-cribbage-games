@@ -11,6 +11,7 @@ from datetime import datetime
 import fcntl
 from functools import partial
 import hashlib
+from importlib.machinery import SourceFileLoader
 import json
 import math
 import multiprocessing
@@ -25,6 +26,7 @@ from artifact_pipeline.generate_play_table import (
     _write_json,
     measure_play_cell,
 )
+from artifact_pipeline.legacy_engine import LEGACY_SHA256, LEGACY_SOURCE
 from artifact_pipeline.pegging import POINT_TYPES, ROLES, canonical_hand_key
 from artifact_pipeline.play_lines import OpeningLines
 from artifact_pipeline.six_layer_policy import SixLayerPolicy, _unique_object
@@ -60,14 +62,32 @@ class MeasurementJobs:
             raise ValueError("Workers must be a positive integer")
 
 
+def _source_that_runs(path: Path) -> bytes:
+    """Return a module's source, unless Python would run other bytecode for it.
+
+    Python reuses bytecode whose recorded time and size match the source, which
+    an edit of the same length within a second, or with its time restored, does.
+    This cannot see what a session imported before an edit, so measure in a
+    fresh interpreter.
+    """
+    source = path.read_bytes()
+    loader = SourceFileLoader(path.stem, str(path))
+    if loader.get_code(path.stem) != loader.source_to_code(source, str(path)):
+        raise ValueError(f"Stale bytecode for {path.name}; delete __pycache__")
+    return source
+
+
 def sampler_digest() -> str:
     """Reject checkpoints from different code or interpreter arithmetic."""
     root = Path(__file__).parent
     binding = {
-        path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+        path.name: hashlib.sha256(_source_that_runs(path)).hexdigest()
         for path in sorted(root.glob("*.py"))
         if not path.name.startswith("test_")
     }
+    # The fallback heuristic is these bytes, whatever the file holds by now. A
+    # bundle's own hash may name an older version, so it cannot show a change.
+    binding[LEGACY_SOURCE.name] = LEGACY_SHA256
     binding["python"] = sys.version
     return hashlib.sha256(_encode(binding)).hexdigest()
 
@@ -115,10 +135,11 @@ class CellWorker:
     @classmethod
     def load(cls, manifest_path: Path, manifest_digest: str) -> CellWorker:
         """Validate the same pinned components in every process."""
-        if hashlib.sha256(manifest_path.read_bytes()).hexdigest() != manifest_digest:
-            raise ValueError("Worker policy manifest digest mismatch")
         policy = SixLayerPolicy(manifest_path)
         try:
+            # The bytes it parsed, since the file may have changed in between.
+            if policy.manifest_sha256 != manifest_digest:
+                raise ValueError("Worker policy manifest digest mismatch")
             discards = load_fixed_discards(
                 manifest_path.parent, policy.manifest["discard_population"]
             )
@@ -161,7 +182,10 @@ class CellWorker:
 _WORKER: list[CellWorker] = []
 
 
-def _initialize(manifest_path: Path, digest: str) -> None:
+def _initialize(manifest_path: Path, digest: str, sampler: str) -> None:
+    """Refuse code that changed between the parent's start and this worker's."""
+    if sampler_digest() != sampler:
+        raise ValueError("Measurement code changed before this worker started")
     worker = CellWorker.load(manifest_path, digest)
     _WORKER.append(worker)
     atexit.register(worker.close)
@@ -298,7 +322,10 @@ def measure_cells(
                 max_workers=jobs.workers,
                 mp_context=multiprocessing.get_context("spawn"),
                 initializer=partial(
-                    _initialize, manifest_path, binding["policy_manifest_sha256"]
+                    _initialize,
+                    manifest_path,
+                    binding["policy_manifest_sha256"],
+                    binding["sampler_sha256"],
                 ),
             )
             try:

@@ -92,7 +92,7 @@ def _parallel_cells(
     binding = {
         "schema": "fixed-play-complete-cells.v1",
         "generation_method": metadata["generation_method"],
-        "sampler_sha256": sampler_digest(),
+        "sampler_sha256": metadata["sampler_sha256"],
         "policy_manifest_sha256": metadata["policy_manifest_sha256"],
         "policy_fingerprint": metadata["policy_fingerprint"],
         "discard_policy_fingerprint": metadata["discard_policy_fingerprint"],
@@ -129,12 +129,18 @@ def _measure_fixed(
         or request.samples < 1
     ):
         raise ValueError("Samples must be a positive integer")
-    manifest_digest = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
     if jobs is not None:
         jobs.validate()
-        if jobs.manifest_sha256 is not None and manifest_digest != jobs.manifest_sha256:
-            raise ValueError("Pinned policy manifest digest mismatch")
+    # Before the gate, which can take long enough for a file to change in it.
+    digests = {"sampler_sha256": sampler_digest()}
     with SixLayerPolicy(manifest_path) as policy:
+        # The manifest it parsed, since the file may have changed since then.
+        digests["policy_manifest_sha256"] = policy.manifest_sha256
+        if jobs is not None and jobs.manifest_sha256 not in (
+            None,
+            policy.manifest_sha256,
+        ):
+            raise ValueError("Pinned policy manifest digest mismatch")
         manifest = policy.manifest
         discards = load_fixed_discards(
             manifest_path.parent, manifest["discard_population"]
@@ -166,10 +172,12 @@ def _measure_fixed(
         )
         counts = policy.decision_counts()
         if jobs is not None:
-            table["__metadata__"]["policy_manifest_sha256"] = manifest_digest
             worker = CellWorker(policy, discards, manifest_path)
             parallel = _parallel_cells(
-                worker, request, jobs, {**table["__metadata__"], **gate_report}
+                worker,
+                request,
+                jobs,
+                {**table["__metadata__"], **gate_report, **digests},
             )
             table.update(parallel.pop("cells"))
             counts = parallel.pop("counts")
@@ -182,9 +190,7 @@ def _measure_fixed(
                 "measured_policy": "trained",
                 "joint_policy_converged": False,
                 "discard_refinement_converged": False,
-                "policy_manifest_sha256": hashlib.sha256(
-                    manifest_path.read_bytes()
-                ).hexdigest(),
+                "policy_manifest_sha256": policy.manifest_sha256,
                 "policy_training_prior_sha256": manifest["prior"]["sha256"],
                 "discard_population_description": manifest["discard_population"][
                     "description"
@@ -202,7 +208,10 @@ def _measure_fixed(
                 },
             }
         )
-        if hashlib.sha256(manifest_path.read_bytes()).hexdigest() != manifest_digest:
+        if (
+            hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+            != digests["policy_manifest_sha256"]
+        ):
             raise ValueError("Policy manifest changed during measurement")
         return table
 

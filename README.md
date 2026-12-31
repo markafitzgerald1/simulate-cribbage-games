@@ -148,12 +148,12 @@ Mozilla Public License 2.0. See `LICENSE` for details.
 Expected-play generation writes a compact
 [first-exchange lines companion](docs/pegging-lines.md) paired to the exact play
 means bytes. The original filename carries v1 with the modal Dealer reply.
-The generation workflow also stages `expected_play_points.lines-v2.json` with
-every observed reply count. Both schemas retain counts for thin leads with null
-conditional mean and SE. The exporter reports minified and deterministic gzip
-sizes. The workflow publishes v1 beside the means in one verified play
-snapshot. The lines contract documents the offline re-export and what v2
-publication still needs.
+Both the play generation and fixed-policy measurement workflows also stage
+`expected_play_points.lines-v2.json` with every observed reply count. Both
+schemas retain counts for thin leads with null conditional mean and SE. The
+exporter reports minified and deterministic gzip sizes. The generation workflow
+publishes v1 beside the means in one verified play snapshot. The lines contract
+documents the offline re-export and what v2 publication still needs.
 
 The experimental shared-rank crib decomposition is isolated in
 `artifact_pipeline/crib_decomposition.py`. It is an opt-in library for the
@@ -813,7 +813,7 @@ restarts at sample zero; completed statistics are reused without reconstruction.
 Inputs are not fetched by the CLI. Published schemas and
 `generate_play_table.py` retain their contracts.
 
-Exercise the bounded parallel CLI and all four exports offline:
+Exercise the bounded parallel CLI and all five exports offline:
 
 ```sh
 python -m scripts.run_fixed_play_smoke --output-dir dist/fixed-play-smoke
