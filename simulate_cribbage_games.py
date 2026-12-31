@@ -1622,7 +1622,13 @@ def simulate_game(
 
             player_to_play = 1 if player_to_play == 0 else 0
 
-        if post_initial_play_is_illegal or game_over(game_score):
+        # A replay or candidate left over after the first hand can never be used.
+        if (
+            post_initial_play_is_illegal
+            or remaining_initial_play_actions
+            or remaining_post_initial_play is not None
+            or game_over(game_score)
+        ):
             break
 
         # Last Card points
@@ -2002,6 +2008,34 @@ def simulate_games(
                     ):
                         post_initial_play = next(dealer_kept_cards_possible_plays_cycle)
 
+                # Choose the keeps before redrawing, so a rejected deal keeps them.
+                pone_keep_cycle = (
+                    itertools.cycle(
+                        [
+                            next(
+                                possible_keep
+                                for possible_keep in pone_dealt_cards_possible_keeps_cycle
+                                if possible_keep not in dropped_keeps
+                            )
+                        ]
+                    )
+                    if pone_dealt_cards_possible_keeps
+                    else pone_dealt_cards_possible_keeps_cycle
+                )
+                dealer_keep_cycle = (
+                    itertools.cycle(
+                        [
+                            next(
+                                possible_keep
+                                for possible_keep in dealer_dealt_cards_possible_keeps_cycle
+                                if possible_keep not in dropped_keeps
+                            )
+                        ]
+                    )
+                    if dealer_dealt_cards_possible_keeps
+                    else dealer_dealt_cards_possible_keeps_cycle
+                )
+
                 # Redraw incompatible deals without advancing the candidate.
                 while True:
                     game_simulation_result = simulate_game(
@@ -2030,8 +2064,8 @@ def simulate_games(
                         start_of_hand_position_results_tallies,
                         hide_first_pone_hands,
                         hide_first_dealer_hands,
-                        pone_dealt_cards_possible_keeps_cycle,
-                        dealer_dealt_cards_possible_keeps_cycle,
+                        pone_keep_cycle,
+                        dealer_keep_cycle,
                         dropped_keeps,
                         initial_first_pone_score,
                         initial_first_dealer_score,
