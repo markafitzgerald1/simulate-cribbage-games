@@ -218,6 +218,14 @@ class TestPlayLines(unittest.TestCase):
         self.assertEqual(json.dumps(rows), "[[0, 2, 0.0, 0.0]]")
         self.assertEqual(lines.checkpoint(), before)
 
+    def test_publication_normalizes_negative_zero_se_from_restored_checkpoint(self):
+        restored = OpeningLines.restore(
+            {"0": {"n": 2, "mean": -0.0, "moment_2": -0.0, "responses": {"0": 2}}}, 2
+        )
+        rows = restored.rows(PONE)
+        self.assertEqual(math.copysign(1, rows[0][3]), 1)
+        self.assertEqual(json.dumps(rows), "[[0, 2, 0.0, 0.0]]")
+
     def test_mode_uses_count_before_rank(self):
         lines = OpeningLines()
         for response in (0, 3, 3):
@@ -566,6 +574,31 @@ class TestPlayLinesExport(unittest.TestCase):
         del dealer[0][4]
         with self.assertRaisesRegex(ValueError, "row width"):
             decode_lines(json.dumps(data).encode(), means, version=2)
+
+    def test_v2_reader_retains_thin_cells_and_rejects_negative_zero_mean(self):
+        full, means, legacy = measured_fixture(self)
+        data = build_lines(full, means, version=2)
+        data["entries"][0][1].append([10, 1, None, None, [[0, 1]]])
+        self.assertEqual(
+            decode_lines(json.dumps(data).encode(), means, version=2), data
+        )
+        bad_thin = deepcopy(data)
+        bad_thin["entries"][0][1][-1][2] = 0.0
+        with self.assertRaisesRegex(ValueError, "Thin cell"):
+            decode_lines(json.dumps(bad_thin).encode(), means, version=2)
+        for version, doc in ((1, legacy), (2, data)):
+            neg_zero = deepcopy(doc)
+            neg_zero["entries"][0][1][0][2] = -0.0
+            with self.subTest(version=version), self.assertRaisesRegex(
+                ValueError, "moments"
+            ):
+                decode_lines(json.dumps(neg_zero).encode(), means, version=version)
+            neg_zero["entries"][0][1][0][2] = "integer negative zero"
+            raw = json.dumps(neg_zero).replace('"integer negative zero"', "-0")
+            with self.subTest(version=version, token="-0"), self.assertRaisesRegex(
+                ValueError, "moments"
+            ):
+                decode_lines(raw.encode(), means, version=version)
 
     def test_export_uses_the_exact_released_measurement(self):
         full, means, _ = measured_fixture(self)

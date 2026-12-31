@@ -113,10 +113,18 @@ jobs:
             --table play --full expected_play_points.json \
             --means expected_play_points.client.json \
             --output expected_play_points.uncertainty.json
+          python -S -m artifact_pipeline.play_lines \
+            --full expected_play_points.json \
+            --means expected_play_points.client.json \
+            --sidecar expected_play_points.uncertainty.json \
+            --output expected_play_points.lines-v2.json
           after="$(sha256sum expected_play_points.client.json | cut -d' ' -f1)"
           test "$before" = "$after"
           python -m scripts.verify_fixed_play_bundle \
             --policy-manifest-sha256 "$MANIFEST_SHA256" --release-samples 13000
+          python -m scripts.verify_fixed_play_bundle \
+            --policy-manifest-sha256 "$MANIFEST_SHA256" --release-samples 13000 \
+            --lines expected_play_points.lines-v2.json
           python -c 'import json; from artifact_pipeline.promotion_gate import release_summary; print(release_summary(json.load(open("expected_play_points.json"))["__metadata__"]))' > expected_play_points.gate.md
           cat expected_play_points.gate.md >> "$GITHUB_STEP_SUMMARY"
       - name: Preserve the measured table and companions
@@ -130,6 +138,7 @@ jobs:
             expected_play_points.client.json
             expected_play_points.uncertainty.json
             expected_play_points.lines.json
+            expected_play_points.lines-v2.json
             expected_play_points.gate.md
       # Best effort: a run that fails or runs out of time keeps its complete
       # cells, the timestamp a resume needs (cells/run.json) and any table it

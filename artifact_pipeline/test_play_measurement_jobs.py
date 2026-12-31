@@ -56,6 +56,7 @@ def artifact_bytes(table):
         means,
         encode_json(build_sidecar("play", full, means)),
         encode_json(build_lines(table, means)),
+        encode_json(build_lines(table, means, version=2)),
     )
 
 
