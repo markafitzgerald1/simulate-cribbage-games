@@ -225,6 +225,11 @@ class OlderLegacySourcesTest(unittest.TestCase):
             with SixLayerPolicy(path) as policy:
                 return policy.manifest["fallback"]
 
+    def test_loader_accepts_the_simulator_from_the_305_bundle_build(self):
+        # Check the pre-#269 source independently of the loader's registry.
+        digest = "aee99331360394f417853707cd755b66642e5a29590e9cfae50f94dcadda36ed"
+        self.assertEqual(self.load({"source_sha256": digest})["source_sha256"], digest)
+
     def test_the_loader_accepts_only_the_current_and_named_files(self):
         for digest in (LEGACY_SHA256, *OLDER_LEGACY_SOURCES):
             last = "0" if digest[-1] != "0" else "1"

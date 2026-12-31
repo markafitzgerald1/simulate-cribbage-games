@@ -17,7 +17,7 @@ timing figures in the simulator's performance lines and trailing newlines.
 
 Fixed defects:
 
-- #267: after the players swapped roles, nested simulation-based play,
+- #267: on even-numbered hands (2, 4, 6, ...), nested simulation-based play,
   simulation-based discard and the play coach received scores in the game's
   original seat order. The fix changed cases B, C and E.
 - #268: play rollouts now start from hand-start scores so they count the

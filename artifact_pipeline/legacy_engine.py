@@ -33,6 +33,7 @@ LEGACY_SHA256 = hashlib.sha256(LEGACY_BYTES).hexdigest()
 # enough: has_current_heuristic must also find the heuristic unchanged.
 OLDER_LEGACY_SOURCES = {
     "046dfdf8e30aface453db07da9be3eb95505d875f4e6eb4fec5a78587eddeeb1": "72eb8a5",
+    "aee99331360394f417853707cd755b66642e5a29590e9cfae50f94dcadda36ed": "46a520d",
 }
 OLDER_FOLDER = Path(__file__).parent / "legacy_sources"
 MAIN_TEST = ast.dump(ast.parse('__name__ == "__main__"', mode="eval").body)
