@@ -5,10 +5,13 @@ import inspect
 import io
 import itertools
 import random
+import signal
 import sys
 import threading
 import time
 import unittest
+
+# cspell:words SIGALRM stddevs
 from typing import Any
 from unittest.mock import patch
 
@@ -155,6 +158,22 @@ class TestRedraw(unittest.TestCase):
             "2C,9D,5C,5D,5H,JS", "7H,8C,9H,TC,KD", 105, 100, 27, 95, "7H"
         )
 
+    def setUp(self):
+        def hung(*_):
+            raise TimeoutError("the simulation never found a keep to deal")
+
+        self.addCleanup(
+            signal.signal, signal.SIGALRM, signal.signal(signal.SIGALRM, hung)
+        )
+        self.addCleanup(signal.alarm, 0)
+        signal.alarm(120)
+
+    def test_each_side_keeps_a_survivor_when_every_keep_looks_beaten(self):
+        with patch.object(sim, "get_mean_difference_in_stddevs", return_value=1e9):
+            self.check_dropped(
+                "2C,9D,5C,5D,5H,JS", "7H,8C,9H,TC,KD,AS", games=300, updates=60
+            )
+
     def check_dropped(
         self,
         pone_deal,
@@ -169,8 +188,12 @@ class TestRedraw(unittest.TestCase):
         signature = inspect.signature(real)
         dropped: set = set()
 
+        live: set = set()
+
         def never_reuses_a_dropped_keep(*args):
-            dropped.update(signature.bind(*args).arguments["dropped_keeps"])
+            nonlocal live
+            live = signature.bind(*args).arguments["dropped_keeps"]
+            dropped.update(live)
             result = real(*args)
             if result is not None:
                 self.assertNotIn(result.kept_cards, dropped)
@@ -221,6 +244,9 @@ class TestRedraw(unittest.TestCase):
                 time.time_ns(),
                 False,
             )
+        for deal in filter(None, (pone_deal, dealer_deal)):
+            keeps = set(itertools.combinations(sim.parse_cards(deal), 4))
+            self.assertTrue(keeps - live, f"no keep of {deal} is left")
         counts = [
             len(stats["first_pone_minus_first_dealer_total_points"])
             for stats in statistics.values()
