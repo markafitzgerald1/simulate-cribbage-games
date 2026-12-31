@@ -1,6 +1,7 @@
 """A redrawn deal keeps its discard choice, and leftover replay ends it early."""
 
 import contextlib
+import inspect
 import io
 import itertools
 import random
@@ -148,21 +149,47 @@ class TestRedraw(unittest.TestCase):
     def test_a_dropped_dealer_keep_is_not_chosen_again(self):
         self.check_dropped("", "5C,5D,5H,JS,2C,9D")
 
-    def check_dropped(self, pone_deal, dealer_deal):
+    def test_the_last_keep_of_a_side_is_never_dropped(self):
+        # This seed used to drop all fifteen Pone keeps and then loop forever.
+        self.check_dropped(
+            "2C,9D,5C,5D,5H,JS", "7H,8C,9H,TC,KD", 105, 100, 27, 95, "7H"
+        )
+
+    def check_dropped(
+        self,
+        pone_deal,
+        dealer_deal,
+        seed=0,
+        games=1500,
+        updates=500,
+        confidence=99.9,
+        dealer_keep="",
+    ):
+        real = sim.simulate_game
+        signature = inspect.signature(real)
+        dropped: set = set()
+
+        def never_reuses_a_dropped_keep(*args):
+            dropped.update(signature.bind(*args).arguments["dropped_keeps"])
+            result = real(*args)
+            if result is not None:
+                self.assertNotIn(result.kept_cards, dropped)
+            return result
+
         statistics: Any = {}
         with contextlib.redirect_stdout(io.StringIO()) as output, patch.object(
-            sim, "random", random.Random(0)
-        ):
+            sim, "random", random.Random(seed)
+        ), patch.object(sim, "simulate_game", never_reuses_a_dropped_keep):
             sim.simulate_games(
-                1500,
-                1500,
+                games,
+                games,
                 1,
                 sim.Points(0),
                 sim.Points(0),
                 sim.parse_cards(pone_deal),
                 sim.parse_cards(dealer_deal),
                 sim.parse_cards(""),
-                sim.parse_cards(""),
+                sim.parse_cards(dealer_keep),
                 None,
                 [],
                 statistics,
@@ -188,9 +215,9 @@ class TestRedraw(unittest.TestCase):
                 True,
                 True,
                 True,
-                500,
+                updates,
                 True,
-                99.9,
+                confidence,
                 time.time_ns(),
                 False,
             )
@@ -198,7 +225,7 @@ class TestRedraw(unittest.TestCase):
             len(stats["first_pone_minus_first_dealer_total_points"])
             for stats in statistics.values()
         ]
-        self.assertEqual(sum(counts), 1500)
+        self.assertEqual(sum(counts), games)
         # Dropped keeps stop early and the rest take their share.
-        self.assertLess(min(counts), 100, output.getvalue()[-200:])
-        self.assertGreater(max(counts), 100)
+        self.assertLess(min(counts), games // 15, output.getvalue()[-200:])
+        self.assertGreater(max(counts), games // 15)

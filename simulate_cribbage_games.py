@@ -2577,7 +2577,15 @@ def simulate_games(
                                 > drop_confidence_level
                             )
                         ):
-                            if keep:
+                            # Dropping a side's last keep would leave none to deal.
+                            if keep and any(
+                                tuple(keep) in side
+                                and set(side) - dropped_keeps - {tuple(keep)}
+                                for side in (
+                                    pone_dealt_cards_possible_keeps,
+                                    dealer_dealt_cards_possible_keeps,
+                                )
+                            ):
                                 dropped_keeps.add(tuple(keep))
                             if post_initial:
                                 dropped_initial_plays.add(post_initial)
