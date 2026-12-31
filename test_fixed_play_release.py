@@ -316,7 +316,7 @@ class TestFixedPlayRelease(unittest.TestCase):
             "GITHUB_STEP_SUMMARY": str(summary_path),
         }
         result = subprocess.run(
-            ["bash", "-e", "-c", export["run"]],
+            ["bash", "-o", "errexit", "-c", export["run"]],
             cwd=self.root,
             env=environment,
             capture_output=True,
@@ -333,7 +333,7 @@ class TestFixedPlayRelease(unittest.TestCase):
         good_v2 = v2_path.read_bytes()
         v2_path.unlink()
         corrupted = subprocess.run(
-            ["bash", "-e", "-c", export["run"]],
+            ["bash", "-o", "errexit", "-c", export["run"]],
             cwd=self.root,
             env=environment | {"CORRUPT_LINES": "1"},
             capture_output=True,
