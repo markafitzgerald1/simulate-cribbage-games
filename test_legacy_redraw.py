@@ -170,9 +170,16 @@ class TestRedraw(unittest.TestCase):
 
     def test_each_side_keeps_a_survivor_when_every_keep_looks_beaten(self):
         with patch.object(sim, "get_mean_difference_in_stddevs", return_value=1e9):
-            self.check_dropped(
-                "2C,9D,5C,5D,5H,JS", "7H,8C,9H,TC,KD,AS", games=300, updates=60
-            )
+            # Only one side's keeps are ranked, so fix Pone's to rank Dealer's.
+            for pone_keep in ("", "5C,5D,5H,JS"):
+                with self.subTest(pone_keep=pone_keep):
+                    self.check_dropped(
+                        "2C,9D,5C,5D,5H,JS",
+                        "7H,8C,9H,TC,KD,AS",
+                        games=300,
+                        updates=60,
+                        pone_keep=pone_keep,
+                    )
 
     def check_dropped(
         self,
@@ -183,6 +190,7 @@ class TestRedraw(unittest.TestCase):
         updates=500,
         confidence=99.9,
         dealer_keep="",
+        pone_keep="",
     ):
         real = sim.simulate_game
         signature = inspect.signature(real)
@@ -211,7 +219,7 @@ class TestRedraw(unittest.TestCase):
                 sim.Points(0),
                 sim.parse_cards(pone_deal),
                 sim.parse_cards(dealer_deal),
-                sim.parse_cards(""),
+                sim.parse_cards(pone_keep),
                 sim.parse_cards(dealer_keep),
                 None,
                 [],
