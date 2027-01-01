@@ -166,6 +166,7 @@ class TestRedraw(unittest.TestCase):
             signal.signal, signal.SIGALRM, signal.signal(signal.SIGALRM, hung)
         )
         self.addCleanup(signal.alarm, 0)
+        signal.alarm(120)
 
     def test_each_side_keeps_a_survivor_when_every_keep_looks_beaten(self):
         with patch.object(sim, "get_mean_difference_in_stddevs", return_value=1e9):
