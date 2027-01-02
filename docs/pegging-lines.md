@@ -174,8 +174,10 @@ grep -v lines-v2 examples/fixed-play-release.sha256 |
 ```
 
 After the export, check all five, including the v2 file it made, with
-`(cd previous && sha256sum --check ../examples/fixed-play-release.sha256)`. Run the read-only exporter from a reviewed checkout and write to
-a new local path:
+`(cd previous && sha256sum --check ../examples/fixed-play-release.sha256)`.
+
+Run the read-only exporter from a reviewed checkout and write to a new local
+path:
 
 ```sh
 python -S -m artifact_pipeline.play_lines \
