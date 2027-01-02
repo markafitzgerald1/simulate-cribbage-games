@@ -152,7 +152,7 @@ class PublishFixedPlayWorkflowTest(unittest.TestCase):
     def run_step(self, step: dict, cwd: Path, **env: str) -> int:
         """Run a step's script as the job would."""
         result = subprocess.run(
-            ["bash", "-e", "-c", step["run"]],
+            ["bash", "-eo", "pipefail", "-c", step["run"]],
             cwd=cwd,
             env={**os.environ, "GITHUB_REPOSITORY": "o/r", **env},
             stdout=subprocess.DEVNULL,
@@ -483,6 +483,15 @@ class PublishFixedPlayWorkflowTest(unittest.TestCase):
         changed = [{**assets[0], "digest": "sha256:" + "0" * 64}, *assets[1:]]
         for found in (assets[:-1], changed, [*assets, assets[0]]):
             self.assertNotEqual(run(found), 0)
+        # A lookup that prints the right snapshot and then fails.
+        working = stub.read_text()
+        stub.write_text(
+            working.replace(
+                '"$here/response.json" ;;', '"$here/response.json"; exit 1 ;;'
+            )
+        )
+        self.assertNotEqual(run(assets), 0)
+        stub.write_text(working)
         for inventory in ({}, dict(list(pinned.items())[:-1])):
             point(inventory)
             self.assertNotEqual(run(assets), 0)
