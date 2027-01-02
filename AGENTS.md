@@ -309,13 +309,15 @@ python scripts/mutate_changed_lines.py --base origin/main
 It breaks one thing at a time on the changed lines, or undoes one changed hunk,
 in temporary copies of the checkout, runs the test modules that execute those
 lines, and lists the survivors. It measures every test module first, so even a
-small change takes several minutes. It never fails the build, and some
-survivors cannot change behavior. It covers neither Rust nor TypeScript, nor
+small change takes several minutes. Survivors never fail the build, and some
+cannot change behavior; mutants not reached within the time budget are counted
+as not run. It covers neither Rust nor TypeScript, nor
 the slow analytical tests. A test module that fails on any edit of a file, such
 as a source identity check, is named and not counted for that file. Coverage
 measurement of child processes breaks the legacy golden suite, so a module that
-fails under it gets its verdict from a second run without coverage; keep that
-fallback, or the golden files silently stop counting.
+fails under it gets its verdict from a second run without coverage, and is tried
+on every mutant of each file it loaded, since its line record is incomplete;
+keep that fallback, or the golden files silently stop counting.
 
 A test or script that runs Git against another directory must remove the
 `GIT_*` variables from its environment. A hook exports `GIT_DIR`, and from a

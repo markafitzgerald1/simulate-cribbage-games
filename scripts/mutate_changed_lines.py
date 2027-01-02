@@ -16,6 +16,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -157,24 +158,24 @@ def skipped_nodes(tree):
 
 
 def variants(node):
-    """Yield (node to replace, replacement) pairs for one syntax node."""
+    """Yield (node to replace, replacement, nodes edited) for one syntax node."""
     if isinstance(node, ast.Compare):
         for index, operator in enumerate(node.ops):
             changed = copy.deepcopy(node)
             changed.ops[index] = SWAPS[type(operator)]()
-            yield node, changed
+            yield node, changed, [node]
     elif isinstance(node, (ast.BinOp, ast.BoolOp)) and type(node.op) in SWAPS:
         changed = copy.deepcopy(node)
         changed.op = SWAPS[type(node.op)]()
-        yield node, changed
+        yield node, changed, [node]
     elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
-        yield node, node.operand
+        yield node, node.operand, [node]
     elif isinstance(node, ast.Constant) and isinstance(node.value, bool):
-        yield node, ast.Constant(not node.value)
+        yield node, ast.Constant(not node.value), [node]
     elif isinstance(node, ast.Constant) and isinstance(node.value, int):
-        yield node, ast.Constant(node.value + 1)
+        yield node, ast.Constant(node.value + 1), [node]
     elif isinstance(node, ast.Return) and node.value is not None:
-        yield node.value, ast.Constant(None)
+        yield node.value, ast.Constant(None), [node.value]
     elif isinstance(node, ast.Call):
         yield from call_variants(node)
 
@@ -184,16 +185,16 @@ def call_variants(node):
     for index in range(len(node.args) - 1):
         changed = copy.deepcopy(node)
         changed.args[index : index + 2] = changed.args[index : index + 2][::-1]
-        yield node, changed
+        yield node, changed, node.args[index : index + 2]
     for index in range(len(node.keywords)):
         changed = copy.deepcopy(node)
         del changed.keywords[index]
-        yield node, changed
+        yield node, changed, [node.keywords[index]]
         if index + 1 < len(node.keywords):
             changed = copy.deepcopy(node)
             first, second = changed.keywords[index : index + 2]
             first.value, second.value = second.value, first.value
-            yield node, changed
+            yield node, changed, node.keywords[index : index + 2]
 
 
 def replaced(source, node, replacement):
@@ -211,10 +212,12 @@ def replaced(source, node, replacement):
 
 
 def parsed(source):
+    """The tree of source Python can run, otherwise None."""
     try:
-        return ast.dump(ast.parse(source))
-    except SyntaxError:
+        compile(source, "mutant", "exec", dont_inherit=True)
+    except (SyntaxError, ValueError):
         return None
+    return ast.dump(ast.parse(source))
 
 
 def mutants_for(path, source, changed, hunks):
@@ -242,9 +245,11 @@ def mutants_for(path, source, changed, hunks):
         # With no new lines, the hunk sits after line `first`.
         index = first - 1 if count else first
         mutated = "".join(lines[:index] + old + lines[index + count :])
+        # A deletion has no line of its own: tests of the line before it or
+        # the line after it run that place.
         add(
             max(first, 1),
-            max(first, 1) + max(count - 1, 0),
+            max(first, 1) + (count - 1 if count else 1),
             "undo this hunk of the change",
             mutated,
         )
@@ -253,8 +258,11 @@ def mutants_for(path, source, changed, hunks):
     for node in ast.walk(tree):
         if node in skipped:
             continue
-        for target, replacement in variants(node):
-            if changed.isdisjoint(range(target.lineno, target.end_lineno + 1)):
+        for target, replacement, edited in variants(node):
+            if all(
+                changed.isdisjoint(range(part.lineno, part.end_lineno + 1))
+                for part in edited
+            ):
                 continue
             prefix = "return " if isinstance(node, ast.Return) else ""
             description = (
@@ -267,6 +275,46 @@ def mutants_for(path, source, changed, hunks):
                 replaced(source, target, replacement),
             )
     return mutants
+
+
+def missed_lines(path, source, changed, mutants):
+    """A note naming the changed code lines no mutant touches, or None."""
+    lines = source.splitlines()
+    reached = set().union(*(mutant.lines for mutant in mutants))
+    missed = [
+        number
+        for number in sorted(changed - reached)
+        if number <= len(lines) and lines[number - 1].strip()[:1] not in ("", "#")
+    ]
+    if not missed:
+        return None
+    shown = ", ".join(map(str, missed[:10])) + (", ..." if len(missed) > 10 else "")
+    return f"{path}: no mutation covers changed line(s) {shown}"
+
+
+def descendants(parent):
+    """Process ids below parent, including ones that left its process group."""
+    table = subprocess.run(
+        ["ps", "-A", "-o", "pid=", "-o", "ppid="], capture_output=True, text=True
+    ).stdout
+    children = {}
+    for line in table.splitlines():
+        child, above = map(int, line.split())
+        children.setdefault(above, []).append(child)
+    found = []
+    pending = [parent]
+    while pending:
+        below = children.get(pending.pop(), [])
+        found += below
+        pending += below
+    return found
+
+
+def kill(process_id, group=False):
+    try:
+        (os.killpg if group else os.kill)(process_id, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
 
 
 def test_modules(root):
@@ -296,17 +344,20 @@ def run_module(root, module, timeout, prefix=("-m",), options=("--failfast",)):
         try:
             return process.wait(timeout)
         except subprocess.TimeoutExpired:
+            # While the parent lives, so that the tree is still connected.
+            for below in descendants(process.pid):
+                kill(below)
             return None
         finally:
             # Also reaps workers a test left behind.
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                pass
+            kill(process.pid, group=True)
 
 
 def measure(root, module, scratch, timeout):
-    """Run one module, nothing mutated, under coverage: (status, seconds, lines)."""
+    """Run one module, nothing mutated, under coverage.
+
+    Returns (status, seconds, lines by file, whether the lines are complete).
+    """
     data = scratch / f"{module}.coverage"
     settings = scratch / f"{module}.coveragerc"
     settings.write_text(
@@ -331,13 +382,14 @@ def measure(root, module, scratch, timeout):
         for name in results.measured_files():
             relative = os.path.relpath(name, root)
             lines.setdefault(relative, set()).update(results.lines(name) or ())
-    if status not in (0, NO_TESTS_RAN):
+    complete = status in (0, NO_TESTS_RAN)
+    if not complete:
         # Some child processes break under coverage alone (the legacy golden
         # suite's do), so the verdict comes from a run without it.
         started = time.monotonic()
         status = run_module(root, module, timeout)
         seconds = time.monotonic() - started
-    return status, seconds, lines
+    return status, seconds, lines, complete
 
 
 def copy_checkout(root, destination):
@@ -405,6 +457,12 @@ def run_mutants(arguments, changes, scratch):
             module: result[1] for module, result in measured.items() if result[0] == 0
         }
         covered = {module: measured[module][2] for module in seconds}
+        partial = {module for module in seconds if not measured[module][3]}
+        notes += [
+            f"{module} fails under coverage, so it may run lines coverage missed;"
+            " it is tried on every mutant of each file it loaded"
+            for module in sorted(partial)
+        ]
 
         def attempt(root, path, source, module):
             (root / path).write_text(source, encoding="utf-8")
@@ -415,47 +473,56 @@ def run_mutants(arguments, changes, scratch):
             finally:
                 (root / path).write_text(sources[path], encoding="utf-8")
 
-        controls = [
-            (path, module)
-            for path in changes
-            for module in seconds
-            if path in covered[module]
-        ]
-        controlled = pool.map(
-            in_copy(
-                lambda root, item: attempt(
-                    root, item[0], sources[item[0]] + CONTROL, item[1]
-                )
-            ),
-            controls,
-        )
-        identity = {item for item, status in zip(controls, controlled) if status != 0}
-        notes += [
-            f"{module} fails on any edit of {path}, so it does not count for that file"
-            for path, module in sorted(identity)
-        ]
+        # Filled only for a module that claims a kill: a control for every
+        # module would cost a whole extra suite run for each changed file.
+        identity = {}
+        locks = {
+            (path, module): threading.Lock() for path in changes for module in seconds
+        }
+
+        def fails_on_any_edit(root, path, module):
+            with locks[path, module]:
+                if (path, module) not in identity:
+                    control = sources[path] + CONTROL
+                    identity[path, module] = attempt(root, path, control, module) != 0
+                return identity[path, module]
+
+        def runs(module, mutant):
+            lines = covered[module].get(mutant.path)
+            if module in partial:
+                return lines is not None
+            return bool(lines and lines & mutant.lines)
 
         def judge(root, mutant):
             modules = sorted(
-                (
-                    module
-                    for module in seconds
-                    if (mutant.path, module) not in identity
-                    and covered[module].get(mutant.path, set()) & mutant.lines
-                ),
-                key=seconds.get,
+                (module for module in seconds if runs(module, mutant)), key=seconds.get
             )
             if not modules:
                 return "survived", "no test runs this line"
+            passed = 0
             for module in modules:
+                if identity.get((mutant.path, module)):
+                    continue
                 if time.monotonic() > deadline:
                     return "not run", ""
                 status = attempt(root, mutant.path, mutant.source, module)
-                if status != 0:
+                if status == 0:
+                    passed += 1
+                elif not fails_on_any_edit(root, mutant.path, module):
                     return "killed", "timed out" if status is None else module
-            return "survived", f"{len(modules)} test module(s) ran it and passed"
+            return "survived", f"{passed} test module(s) ran it and passed"
 
         results = list(zip(mutants, pool.map(in_copy(judge), mutants)))
+    notes += [
+        f"{module} fails on any edit of {path}, so it does not count for that file"
+        for (path, module), fails in sorted(identity.items())
+        if fails
+    ]
+    for path, (changed, _) in changes.items():
+        own = [mutant for mutant in mutants if mutant.path == path]
+        note = missed_lines(path, sources[path], changed, own)
+        if note:
+            notes.append(note)
     return results, notes
 
 

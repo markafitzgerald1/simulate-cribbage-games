@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -161,6 +162,69 @@ class TestMutants(unittest.TestCase):
         )
 
 
+class TestReviewFindings(unittest.TestCase):
+    def test_a_deletion_is_run_by_tests_of_the_line_after_it(self):
+        source = "def f(x):\n    if x:\n        return 1\n    return 2\n"
+        (mutant,) = mutants(source, lines=set(), hunks=[(3, 0, ["    return 9\n"])])
+        self.assertTrue(4 in mutant.lines, mutant.lines)
+
+    def test_only_edited_arguments_of_a_long_call_are_mutated(self):
+        source = "v = f(\n    a,\n    b,\n    c,\n    new,\n)\n"
+        found = {m.source for m in mutants(source, lines={5})}
+        self.assertEqual(len(found), 1)
+        self.assertTrue("f(a, b, new, c)" in found.pop())
+
+    def test_a_mutant_that_does_not_compile_is_dropped(self):
+        source = "if True:\n    x = 1\n"
+        self.assertEqual(
+            [
+                m
+                for m in mutants(source, lines={2}, hunks=[(2, 1, ["    return 1\n"])])
+                if "return" in m.source
+            ],
+            [],
+        )
+
+    def test_changed_lines_without_a_mutation_are_named(self):
+        text = mutate.missed_lines("a.py", 'MODE = "fast"\n# note\n\n', {1, 2, 3}, [])
+        self.assertEqual(text, "a.py: no mutation covers changed line(s) 1")
+
+    @unittest.skipUnless(os.name == "posix", "needs process groups")
+    def test_a_timeout_also_kills_processes_in_their_own_session(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "test_detached.py").write_text(
+                textwrap.dedent(
+                    """\
+                    import pathlib, subprocess, sys, time, unittest
+
+
+                    class T(unittest.TestCase):
+                        def test_hang(self):
+                            child = subprocess.Popen(
+                                [sys.executable, "-c", "import time; time.sleep(60)"],
+                                start_new_session=True,
+                            )
+                            pathlib.Path("pid").write_text(str(child.pid))
+                            time.sleep(60)
+                    """
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(mutate.run_module(root, "test_detached", 5), None)
+            pid = int((root / "pid").read_text())
+            for _ in range(50):
+                state = subprocess.run(
+                    ["ps", "-o", "stat=", "-p", str(pid)],
+                    capture_output=True,
+                    text=True,
+                ).stdout.strip()
+                if not state or state.startswith("Z"):
+                    break
+                time.sleep(0.1)
+            self.assertTrue(not state or state.startswith("Z"), state)
+
+
 class TestHookEnvironment(unittest.TestCase):
     def test_a_hooks_git_variables_do_not_reach_the_named_repository(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -269,6 +333,7 @@ class TestReport(unittest.TestCase):
 
             class TestIdentity(unittest.TestCase):
                 def test_bytes(self):
+                    subject.larger(1, 2)
                     text = pathlib.Path(subject.__file__).read_text()
                     self.assertEqual(text, %r)
             """
@@ -327,6 +392,22 @@ class TestReport(unittest.TestCase):
         )
         self.assertEqual(status, 0)
         self.assertTrue("timed out" in summary, summary)
+
+    def test_a_test_that_dies_early_under_coverage_still_judges_its_lines(self):
+        tests = TESTS.replace(
+            "import unittest\n", "import os\nimport unittest\n"
+        ).replace(
+            "    def test_larger(self):\n",
+            "    def test_larger(self):\n        assert 'COVERAGE_PROCESS_CONFIG' not in os.environ\n",
+        )
+        with mock.patch.dict(os.environ):
+            os.environ.pop("COVERAGE_PROCESS_CONFIG", None)
+            status, _, summary = self.run_tool(
+                {"subject.py": BASE, "test_subject.py": tests}, {"subject.py": CHANGED}
+            )
+        self.assertEqual(status, 0)
+        self.assertFalse("return second + 0 -> return None" in summary, summary)
+        self.assertTrue("may run lines coverage missed" in summary, summary)
 
     def test_mutants_over_the_budget_are_counted_not_hidden(self):
         status, _, summary = self.run_tool(
