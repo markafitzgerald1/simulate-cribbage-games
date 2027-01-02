@@ -22,6 +22,11 @@
   "dictionaries": ["python", "softwareTerms"],
   "words": [
     "errexit",
+    "ppid",
+    "codespell",
+    "gpgsign",
+    "keepends",
+    "Mult",
     "asname",
     "getrusage",
     "kibibytes",

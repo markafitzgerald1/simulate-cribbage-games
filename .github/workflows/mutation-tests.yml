@@ -1,0 +1,34 @@
+name: Mutation testing
+
+# Report only (issue #301): survivors are listed in the job summary and as
+# annotations, and the job stays green. It is deliberately outside
+# python-install-and-test.yml, whose jobs all gate ci-passed.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  changed-lines:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      # On a pull request, HEAD is its merge into the base branch and HEAD^1
+      # is that base, so the comparison covers this pull request's lines only.
+      - name: Report the mutations no test catches
+        run: python scripts/mutate_changed_lines.py --base HEAD^1
