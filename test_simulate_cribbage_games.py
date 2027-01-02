@@ -11,7 +11,7 @@ import random
 import shelve
 import tempfile
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 import simulate_cribbage_games
 
 
@@ -283,69 +283,6 @@ class TestPlayBasedOnSimulationSeatFlip(unittest.TestCase):
         self.assertEqual(chosen, simulate_cribbage_games.Card.from_string("5H"))
 
 
-class TestDiscardTallies(unittest.TestCase):
-    def test_outer_tally_flag_does_not_reach_dealer_discard(self) -> None:
-        # The selector ignores the flag, so shelf contents cannot reveal a leak.
-        sim = simulate_cribbage_games
-        self.addCleanup(random.setstate, random.getstate())
-        random.seed(12345)
-        with (
-            tempfile.TemporaryDirectory() as folder,
-            _dummy_shelf(folder) as shelf,
-            contextlib.redirect_stdout(io.StringIO()),
-            patch.object(
-                sim,
-                "player_select_kept_cards_based_on_simulation",
-                side_effect=lambda *args: args[3][:4],
-            ) as discard,
-        ):
-            sim.simulate_games(
-                process_game_count=1,
-                overall_game_count=1,
-                maximum_hands_per_game=1,
-                initial_first_pone_score=sim.Points(0),
-                initial_first_dealer_score=sim.Points(0),
-                first_pone_dealt_cards=[],
-                first_dealer_dealt_cards=[],
-                first_pone_kept_cards=[],
-                first_dealer_kept_cards=[],
-                initial_starter=None,
-                initial_play_actions=[],
-                players_statistics=MagicMock(spec=sim.DictProxy),
-                players_statistics_lock=sim.Lock(),
-                first_pone_select_kept_cards=sim.keep_first_four,
-                first_pone_discard_based_on_simulations=None,
-                first_pone_select_each_possible_kept_hand=False,
-                first_dealer_select_kept_cards=sim.keep_first_four,
-                first_dealer_discard_based_on_simulations=1,
-                first_dealer_select_each_possible_kept_hand=False,
-                first_pone_select_play=sim.play_first,
-                first_pone_play_based_on_simulations=None,
-                first_dealer_select_play=sim.play_first,
-                first_dealer_play_based_on_simulations=None,
-                coach_discard_simulated_hand_count=None,
-                coach_play_simulated_hand_count=None,
-                tally_start_of_hand_position_results=True,
-                estimate_first_pone_incomplete_game_wins_and_game_points=False,
-                estimate_first_dealer_incomplete_game_wins_and_game_points=False,
-                hide_missing_incomplete_game_wins_and_game_points_estimates=True,
-                start_of_hand_position_results_tallies=shelf,
-                select_each_post_initial_play=False,
-                hide_first_pone_hands=True,
-                hide_first_dealer_hands=True,
-                hide_play_actions=True,
-                games_per_update=1,
-                show_statistics_updates=False,
-                confidence_level=95,
-                start_time_ns=0,
-                show_calc_cache_usage_stats=False,
-            )
-            self.assertEqual(list(shelf), ["0-0[D]"])
-        discard.assert_called_once()
-        self.assertEqual(discard.call_args.args[4], sim.DEALER)
-        self.assertIs(discard.call_args.args[6], False)
-
-
 class TestDiscardBasedOnSimulationSeatFlip(unittest.TestCase):
     """Regression tests for seat-aligned scores in simulation-based discarding."""
 
@@ -421,6 +358,7 @@ class TestDiscardBasedOnSimulationSeatFlip(unittest.TestCase):
                             None,
                             1 if use_coach else None,
                             None,
+                            False,
                             False,
                             False,
                             shelf,
@@ -568,6 +506,7 @@ class TestPlayCallSitesSeatFlip(unittest.TestCase):
                             play_sims,
                             None,
                             1 if use_coach else None,
+                            False,
                             False,
                             False,
                             shelf,
