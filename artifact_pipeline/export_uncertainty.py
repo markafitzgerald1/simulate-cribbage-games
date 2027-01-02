@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
 import hashlib
 import itertools
 import json
@@ -54,11 +55,16 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-def read_json(data: bytes) -> dict[str, Any]:
+def read_json(
+    data: bytes, parse_int: Callable[[str], int | float] = int
+) -> dict[str, Any]:
     """Reject duplicate names and nonstandard numeric constants, recursively."""
     return _object(
         json.loads(
-            data, object_pairs_hook=_unique_object, parse_constant=_invalid_constant
+            data,
+            object_pairs_hook=_unique_object,
+            parse_constant=_invalid_constant,
+            parse_int=parse_int,
         )
     )
 

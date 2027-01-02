@@ -142,7 +142,7 @@ never enters the v3 entry/sample seed. The parent reduces in canonical rank and
 role order, sums integer decision counters and writes the four artifacts once.
 The caller supplies one timezone-qualified `--generated-at` value. With the same
 inputs and timestamp, one, two, four and six workers emit identical full, client,
-sidecar and opening-lines bytes. Worker counts and completion order are not
+sidecar and opening-lines (v1 and v2) bytes. Worker counts and completion order are not
 artifact metadata.
 
 `--checkpoint-dir` requires that original timestamp. Its `run.json` binds the
@@ -172,10 +172,11 @@ for ten through king responses, where numeric and string order disagree.
 ## Bounded validation and release
 
 Run `python -m scripts.run_fixed_play_smoke` locally to exercise the real
-multiprocess CLI, writers and companion decoders with portable synthetic inputs.
-The bounded play workflow runs the same command on pull requests. The fixture
-covers 21 keeps and both roles at 25 samples, including live mixed-policy calls;
-it is not an approved production input bundle or a promotion-gate result.
+multiprocess CLI, writers, v2 lines re-export, and companion decoders with
+portable synthetic inputs. The bounded play workflow runs the same command on
+pull requests. The fixture covers 21 keeps and both roles at 25 samples,
+including live mixed-policy calls; it is not an approved production input
+bundle or a promotion-gate result.
 
 `examples/fixed-play-inputs.json` holds the input pins from one
 `bundle-cfr-inputs.yml` run. Take the run ID and `policy_manifest_sha256`
@@ -200,8 +201,10 @@ at full size and prints the manifest digest.
 
 The manual workflow `measure-fixed-play.yml` measures the table from those
 pins and publishes nothing. It runs only from main, on the first attempt, with
-the approval input `measure`, and its token can only read. It uploads the
-table, its companions and the gate summary as `expected-play-points-fixed`.
+the approval input `measure`, and its token can only read. It exports and
+verifies both v1 and v2 opening-lines schemas and uploads the table, its
+companions (including `expected_play_points.lines-v2.json`), and the gate
+summary as `expected-play-points-fixed`.
 If it fails or runs out of time it tries to upload its complete cells instead,
 as `fixed-play-unfinished`; nothing resumes them automatically. Dispatching it
 needs Mark's approval.
@@ -241,9 +244,10 @@ so nothing reads the release until someone updates that copy.
 
 The run shares the `expected-play-points-release` concurrency group with
 `generate-play-artifact.yml` and the sidecar backfill, from its first check
-until the end of its publication. `generate-play-artifact.yml` has no schedule,
-so it cannot replace the fixed-policy table with a rollout-trained or heuristic
-one by itself; a manual run on main replaces it only with `replace_release`.
+until the end of its publication. `generate-play-artifact.yml` does not write
+these files: a manual run on main with `replace_release` publishes its own
+snapshot and moves `expected-play-points-current`, leaving the files here as
+they are.
 Every job that can write the release waits for the `play-release` environment. A
 re-run keeps its original workflow file and a dispatch uses the one on its
 branch, so never re-run or dispatch either of them from before this change.

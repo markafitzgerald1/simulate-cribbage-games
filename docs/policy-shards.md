@@ -44,7 +44,7 @@ program that wrote them computed the costs correctly. So compute them just
 before the export, with the same source, as the workflow does.
 
 The manual workflow `export-policy-shards.yml` runs exactly that on the bundle
-named by `examples/fixed-play-inputs.json`, the pins the measured table used,
+named by `examples/fixed-play-inputs.json`,
 and uploads the folder as the artifact `pegging-policy-shards`. It publishes
 nothing. Dispatching it, publishing its output and vendoring it into the app
 each need separate authorization.
@@ -119,7 +119,11 @@ Every row with the support flag has a value for every legal card, and no other
 row has any. That includes rows after a card the policy never makes, where the
 stored counts are mostly an even split: the solver weights its average by the
 player's own earlier choices, and stores an even split where those weights
-total zero. The counts alone cannot tell such a row from a trained one, because
+total zero. The published bundle was solved without the minimum probability
+that the solver now applies
+([why](../native/cfr/README.md#minimum-probability)); how many even splits
+a new full-size bundle keeps has not been measured, and the values would still
+be the measure to show. The counts alone cannot tell such a row from a trained one, because
 a zero count can also be a small chance rounded away. After a card with a zero
 count a reader should show the values, not the counts. A cost does not assume
 the player follows the policy afterwards, because that would charge the card
@@ -174,8 +178,8 @@ history at which the seat has two or more legal ranks among its first three
 cards has a row, because a menu enumerates every feasible opponent hand. A
 decision with one legal rank, or the fourth card, has no row and needs none.
 
-Measured on the bundle pinned by `examples/fixed-play-inputs.json` (bundle run
-45528665715), exported locally: 3,614 shards holding 45,366,803 rows, of which
+Measured on bundle run 45528665715, which solve run 45322543914 fed, exported
+locally: 3,614 shards holding 45,366,803 rows, of which
 23,052,805 have values. A hand needs two shards.
 
 | Compressed bytes | Version 1 | Version 2 |

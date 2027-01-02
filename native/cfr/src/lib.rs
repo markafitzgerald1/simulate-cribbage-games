@@ -5,6 +5,7 @@
 
 pub mod driver;
 pub mod game;
+pub mod left_on_table;
 pub mod menus;
 pub mod solve;
 pub mod support;
