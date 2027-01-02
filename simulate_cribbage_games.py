@@ -739,6 +739,12 @@ def simulate_game(
         )
 
         is_first_simulation_hand: bool = not hand
+        # Only the first hand holds the specified cards out of the deck.
+        hand_deck: Sequence[Card] = (
+            deck_less_fixed_cards
+            if is_first_simulation_hand or len(deck_less_fixed_cards) == len(DECK_SET)
+            else list(DECK_SET)
+        )
         if is_first_simulation_hand and (
             first_pone_dealt_cards
             or first_pone_kept_cards
@@ -780,7 +786,7 @@ def simulate_game(
             )
 
             random_hand_cards = random.sample(
-                deck_less_fixed_cards,
+                hand_deck,
                 2 * DEALT_CARDS_LEN
                 - len(pone_dealt_or_kept_cards | dealer_dealt_or_kept_cards),
             )
@@ -799,9 +805,7 @@ def simulate_game(
                 ],
             ]
         else:
-            random_hand_cards = random.sample(
-                deck_less_fixed_cards, DEALT_CARDS_LEN * 2
-            )
+            random_hand_cards = random.sample(hand_deck, DEALT_CARDS_LEN * 2)
             dealt_hands = [
                 random_hand_cards[0:DEALT_CARDS_LEN],
                 random_hand_cards[DEALT_CARDS_LEN:],
@@ -831,9 +835,7 @@ def simulate_game(
                 f"{get_player_name(1):6} dealt     {Hand(dealt_hands[1])}"
                 f" (sorted: {Hand(sorted(dealt_hands[1], reverse=True))})"
             )
-        deck_less_dealt_cards = list(
-            set(deck_less_fixed_cards).difference(set(random_hand_cards))
-        )
+        deck_less_dealt_cards = list(set(hand_deck).difference(set(random_hand_cards)))
 
         estimate_any_player_incomplete_game_wins_and_game_points: bool = (
             estimate_first_pone_incomplete_game_wins_and_game_points
