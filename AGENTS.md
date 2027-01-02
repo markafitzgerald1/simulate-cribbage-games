@@ -317,6 +317,12 @@ measurement of child processes breaks the legacy golden suite, so a module that
 fails under it gets its verdict from a second run without coverage; keep that
 fallback, or the golden files silently stop counting.
 
+A test or script that runs Git against another directory must remove the
+`GIT_*` variables from its environment. A hook exports `GIT_DIR`, and from a
+linked worktree under the pre-push hook a temporary repository's `git init` then
+runs on the real repository and sets `core.bare = true` in the config every
+checkout shares. If Git reports "must be run in a work tree", check that value.
+
 Maintain or improve test coverage for changed Python behavior. Bug fixes require
 a regression test unless the fix is documentation-only or the behavior is
 impractical to exercise in the current test harness. New simulator options,

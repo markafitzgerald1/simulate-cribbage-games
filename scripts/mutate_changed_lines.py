@@ -66,10 +66,24 @@ def is_source(path):
     )
 
 
+def own_environment():
+    """The environment without Git's repository variables.
+
+    A hook exports GIT_DIR, which would point the Git commands here, and those
+    of the tests this runs, at the real repository instead of the one named.
+    """
+    return {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+
 def git(root, *arguments):
     command = ["git", "-c", "core.quotePath=false", *arguments]
     return subprocess.run(
-        command, cwd=root, check=True, capture_output=True, encoding="utf-8"
+        command,
+        cwd=root,
+        env=own_environment(),
+        check=True,
+        capture_output=True,
+        encoding="utf-8",
     ).stdout
 
 
@@ -267,7 +281,7 @@ def test_modules(root):
 
 def run_module(root, module, timeout, prefix=("-m",), options=("--failfast",)):
     """Run one test module and return its exit status, None on timeout."""
-    environment = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    environment = {**own_environment(), "PYTHONDONTWRITEBYTECODE": "1"}
     # The run's own summary is this tool's; tests must not append to it.
     environment.pop("GITHUB_STEP_SUMMARY", None)
     with subprocess.Popen(

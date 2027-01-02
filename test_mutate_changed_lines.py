@@ -61,6 +61,10 @@ def git(root, *args):
             *args,
         ],
         cwd=root,
+        # A hook's GIT_DIR would point these at this repository, and the
+        # user's own configuration could run their hooks on these commits.
+        env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        | {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull},
         check=True,
         capture_output=True,
     )
@@ -155,6 +159,31 @@ class TestMutants(unittest.TestCase):
             "print('é', b, a)\n" in {m.source for m in mutants('print("é", a, b)\n')},
             {m.source for m in mutants('print("é", a, b)\n')},
         )
+
+
+class TestHookEnvironment(unittest.TestCase):
+    def test_a_hooks_git_variables_do_not_reach_the_named_repository(self):
+        with tempfile.TemporaryDirectory() as directory:
+            decoy, root = Path(directory) / "decoy", Path(directory) / "repo"
+            decoy.mkdir()
+            root.mkdir()
+            git(decoy, "init", "--quiet")
+            before = sorted(path.name for path in (decoy / ".git").rglob("*"))
+            module = (
+                "import os\nimport unittest\n\n\nclass T(unittest.TestCase):\n"
+                "    def test_env(self):\n        self.assertFalse('GIT_DIR' in os.environ)\n"
+            )
+            with mock.patch.dict(os.environ, {"GIT_DIR": str(decoy / ".git")}):
+                repository(
+                    root,
+                    {"subject.py": BASE, "test_env.py": module},
+                    {"subject.py": CHANGED},
+                )
+                self.assertTrue("subject.py" in mutate.changed_files(root, "HEAD"))
+                self.assertEqual(mutate.run_module(root, "test_env", 60), 0)
+            self.assertEqual(
+                sorted(path.name for path in (decoy / ".git").rglob("*")), before
+            )
 
 
 class TestChangedLines(unittest.TestCase):
