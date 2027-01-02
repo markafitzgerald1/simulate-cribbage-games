@@ -726,7 +726,8 @@ the modal reply. V2 exports all observed reply counts in rank order and checks
 that they sum to that lead's count. Retain thin cells with counts and null
 mean/SE, and hash exact client means bytes. Published rounded SEs are not
 checkpoint moments. The generation and fixed-policy measurement jobs stage both
-schemas, and the release snapshot carries v1. Follow the lines contract before
+schemas. A generated snapshot carries v1, and the fixed-play publication both.
+Follow the lines contract before
 publishing v2 with its paired assets. Keep the companion in the same release
 snapshot as its means.
 Both opening lines schemas can carry the same means digest. Verify downloads
@@ -931,9 +932,14 @@ Actions job that names an environment nobody has created gets an unprotected
 one, so the job before it checks that `play-release` has a required reviewer
 whom an administrator cannot bypass, and every job that can write the play
 release names that environment. A re-run uses its original workflow file, so
-never re-run `generate-play-artifact.yml` from before this rule. The Python code
-and the packages it installs run only in that first job, whose token can only
-read; the job that can write just matches digests and attaches. A re-run of one
+never re-run `generate-play-artifact.yml` from before this rule. Project code
+that computes from the download, and the packages it installs, run only in that
+first job, whose token can only read; the job that can write just matches
+digests and runs the standard-library publisher in isolated mode. It publishes a
+new snapshot and moves `expected-play-points-current`, never replacing assets. A
+file derived at publication, such as the v2 opening lines, is pinned like the
+measured ones and derived afresh, because a later run's artifact may already
+hold a file of that name. A re-run of one
 failed job does not repeat the jobs it needs, so every job repeats the
 first-attempt guard. Its weekly schedule is retired, because a scheduled run
 would replace the CFR table. A step's own time limit fails the step and leaves

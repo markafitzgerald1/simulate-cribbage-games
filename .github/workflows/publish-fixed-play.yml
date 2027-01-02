@@ -1,8 +1,9 @@
 name: Publish fixed play table
 
-# Issue #203: publish the one finished measure-fixed-play.yml run named below to
-# the rolling expected-play-points release. Manual only, from main, once per
-# dispatch. It measures nothing. The exact asset bytes are committed in
+# Issue #203: publish the one finished measure-fixed-play.yml run named below as
+# a new expected-play-points snapshot, then move expected-play-points-current
+# to it (issue #289). Manual only, from main, once per dispatch. It measures
+# nothing. The exact asset bytes are committed in
 # examples/fixed-play-release.sha256 and the release notes in
 # examples/fixed-play-release.md; change them together with MEASUREMENT_RUN,
 # only from one such run.
@@ -33,8 +34,8 @@ env:
   MEASUREMENT_RUN: "51894048878"
 
 jobs:
-  # The Python code and the packages it installs run only here, with a token
-  # that can only read.
+  # Installed packages and the code that computes from the download run only
+  # here, with a token that can only read.
   verify:
     if: >-
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
@@ -76,35 +77,39 @@ jobs:
           path: candidate
           github-token: ${{ github.token }}
           run-id: ${{ env.MEASUREMENT_RUN }}
+      # The measurement ran before it exported v2, so derive it from the same
+      # full table. The committed digest fixes the result.
+      - name: Derive the v2 opening lines
+        run: |
+          rm -f candidate/expected_play_points.lines-v2.json
+          python -S -m artifact_pipeline.play_lines \
+            --full candidate/expected_play_points.json \
+            --means candidate/expected_play_points.client.json \
+            --sidecar candidate/expected_play_points.uncertainty.json \
+            --output candidate/expected_play_points.lines-v2.json
       - name: Match the download to the committed digests
         working-directory: candidate
         run: sha256sum --check --strict ../examples/fixed-play-release.sha256
       - name: Verify the table and its companions
         run: |
           pin="$(jq -er .policy_manifest_sha256 examples/fixed-play-inputs.json)"
-          python -m scripts.verify_fixed_play_bundle \
-            --policy-manifest-sha256 "$pin" --release-samples 13000 \
-            --full candidate/expected_play_points.json \
-            --means candidate/expected_play_points.client.json \
-            --sidecar candidate/expected_play_points.uncertainty.json \
-            --lines candidate/expected_play_points.lines.json
+          for lines in lines lines-v2; do
+            python -m scripts.verify_fixed_play_bundle \
+              --policy-manifest-sha256 "$pin" --release-samples 13000 \
+              --full candidate/expected_play_points.json \
+              --means candidate/expected_play_points.client.json \
+              --sidecar candidate/expected_play_points.uncertainty.json \
+              --lines "candidate/expected_play_points.$lines.json"
+          done
       - name: Require the notes to quote the measured gate result
         run: |
           python -c 'import json, sys; from artifact_pipeline.promotion_gate import release_summary; gate = release_summary(json.load(open("candidate/expected_play_points.json"))["__metadata__"]); sys.exit(0 if gate in open("examples/fixed-play-release.md").read() else "The release notes do not quote the measured gate result")'
-      # What the release held before: enough to put it back by hand.
-      - name: Download the release this would replace
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download expected-play-points --repo "$GITHUB_REPOSITORY" --dir previous
-          gh release view expected-play-points --repo "$GITHUB_REPOSITORY" --json body --jq .body > previous/release-notes.md
-      - name: Preserve the release this would replace
+      - name: Preserve the derived lines
         uses: actions/upload-artifact@v7
         with:
-          name: expected-play-points-previous
+          name: expected-play-points-lines-v2
+          path: candidate/expected_play_points.lines-v2.json
           if-no-files-found: error
-          retention-days: 90
-          path: previous/
 
   publish:
     needs: verify
@@ -119,6 +124,11 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
       - name: Download the measured table
         uses: actions/download-artifact@v8
         with:
@@ -126,25 +136,40 @@ jobs:
           path: candidate
           github-token: ${{ github.token }}
           run-id: ${{ env.MEASUREMENT_RUN }}
+      - name: Download the derived lines
+        uses: actions/download-artifact@v8
+        with:
+          name: expected-play-points-lines-v2
+          path: candidate
       - name: Match the download to the committed digests
         working-directory: candidate
         run: sha256sum --check --strict ../examples/fixed-play-release.sha256
-      - name: Publish the rolling release
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: expected-play-points
-          name: Latest Expected Play Points Table
-          body_path: examples/fixed-play-release.md
-          files: |
-            candidate/expected_play_points.json
-            candidate/expected_play_points.client.json
-            candidate/expected_play_points.uncertainty.json
-            candidate/expected_play_points.lines.json
-          fail_on_unmatched_files: true
-          make_latest: false
-      - name: Verify the attached release assets
+      # Snapshots are new releases: earlier ones and the legacy
+      # expected-play-points release are never changed.
+      - name: Publish the play snapshot
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/releases/tags/expected-play-points" |
+          commit="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MEASUREMENT_RUN" --jq .head_sha)"
+          python -I scripts/publish_release_bundle.py expected-play-points \
+            examples/fixed-play-release.md \
+            candidate/expected_play_points.json \
+            candidate/expected_play_points.client.json \
+            candidate/expected_play_points.uncertainty.json \
+            candidate/expected_play_points.lines.json \
+            candidate/expected_play_points.lines-v2.json \
+            --commit "$commit" \
+            --bind expected_play_points.uncertainty.json source_full_sha256 expected_play_points.json \
+            --bind expected_play_points.uncertainty.json means_sha256 expected_play_points.client.json \
+            --bind expected_play_points.lines.json means_sha256 expected_play_points.client.json \
+            --bind expected_play_points.lines-v2.json means_sha256 expected_play_points.client.json
+      - name: Verify the published snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          body="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/expected-play-points-current" --jq .body)"
+          jq '{assets: [.assets | to_entries[] | {name: .key, digest: .value, state: "uploaded"}]}' <<< "$body" |
+            bash scripts/check_crib_release_assets.sh examples/fixed-play-release.sha256
+          tag="$(jq -er .tag <<< "$body")"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" |
             bash scripts/check_crib_release_assets.sh examples/fixed-play-release.sha256

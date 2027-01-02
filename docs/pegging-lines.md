@@ -164,17 +164,27 @@ schema. It rebuilds the matching companion to verify the contents.
 ## Re-export from saved measurements
 
 Use the full table, client means and uncertainty sidecar from the same
-published measurement. Verify the four original asset digests against the
-[fixed-play release pins](../examples/fixed-play-release.sha256) when using
-that release. Run the read-only exporter from a reviewed checkout and write to
-a new local path:
+published measurement, here in `previous/`. When using the pinned one, first
+check the four measured files, each of which must report `OK`, against the
+[fixed-play release pins](../examples/fixed-play-release.sha256):
+
+```sh
+grep -v lines-v2 examples/fixed-play-release.sha256 |
+  (cd previous && sha256sum --check --strict -)
+```
+
+After the export, check all five, including the v2 file it made, with
+`(cd previous && sha256sum --check ../examples/fixed-play-release.sha256)`.
+
+Run the read-only exporter from a reviewed checkout and write to a new local
+path:
 
 ```sh
 python -S -m artifact_pipeline.play_lines \
   --full previous/expected_play_points.json \
   --means previous/expected_play_points.client.json \
   --sidecar previous/expected_play_points.uncertainty.json \
-  --output expected_play_points.lines-v2.json
+  --output previous/expected_play_points.lines-v2.json
 ```
 
 The exporter rebuilds the sidecar in memory to verify the full table and
@@ -182,26 +192,21 @@ means, validates the resulting lines, and prints minified and deterministic
 gzip sizes. The destination must be absent. The standalone exporter defaults
 to v2 for custom basenames and selects v1 for `expected_play_points.lines.json`.
 
-## Release prerequisite
+## Publication
 
-[#289](https://github.com/markafitzgerald1/simulate-cribbage-games/issues/289)
-is the publisher prerequisite for v2.
 [`publish_release_bundle.py`](../scripts/publish_release_bundle.py) publishes a
-verified snapshot, and the generation workflow gives it the v1 companion only.
-Publishing v2 still needs it added to that asset set.
+verified snapshot and then moves the channel pointer. The manual
+`publish-fixed-play.yml` workflow gives it both schemas: its read-only job
+derives v2 from the measured full table, checks both lines files against that
+table and matches all five files to the
+[fixed-play release pins](../examples/fixed-play-release.sha256). The publish
+job binds each lines file to the exact client means and waits for the protected
+`play-release` environment. `generate-play-artifact.yml` still gives the
+publisher v1 only, so a reader must treat v2 as unavailable in a snapshot that
+does not list it.
 
-For the release, use the approved main-branch re-export workflow with the
-protected `play-release` environment. The approval input in the proposed
-[workflow from PR #281](https://github.com/markafitzgerald1/simulate-cribbage-games/pull/281)
-is `publish-lines`. Its read-only job stages v2 from the four digest-verified
-release assets. Before dispatch, verify that the workflow on main uses the
-reviewed publisher from #289 and that failure and retry checks cover the
-complete paired set. Record the main commit, the four source asset IDs and
-digests, and the expected v2 digest from an offline re-export. Any change to
-the source measurement requires new pins and review.
-
-Mark authorizes dispatch and approves the protected publish job. The run must
-verify the staged bytes and report the five published digests. Verify by
-readback that the four original assets are still byte-identical and that v2
-pairs with the same means. Future measurements must publish both lines schemas
-with their own full table, means and sidecar through the #289 publisher.
+Do not dispatch the publication until the trainer's updater follows
+`expected-play-points-current`
+([cribbage-trainer#1001](https://github.com/markafitzgerald1/cribbage-trainer/issues/1001)).
+The legacy `expected-play-points` downloads are not updated. Mark authorizes
+dispatch and approves the protected publish job.

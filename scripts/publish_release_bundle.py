@@ -128,15 +128,22 @@ def publish(api, channel, commit, notes, paths, bindings=()):
     return tag
 
 
+def commit_sha(value):
+    if not re.fullmatch(r"[0-9a-f]{40}", value):
+        raise argparse.ArgumentTypeError("expected a full commit SHA")
+    return value
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("channel")
     parser.add_argument("notes", type=Path)
     parser.add_argument("assets", type=Path, nargs="+")
     parser.add_argument("--bind", nargs=3, action="append", default=[])
+    parser.add_argument("--commit", type=commit_sha, help="generation commit")
     args = parser.parse_args()
     api = GitHub(os.environ["GITHUB_REPOSITORY"], os.environ["GH_TOKEN"])
-    commit = os.environ["GITHUB_SHA"]
+    commit = args.commit or os.environ["GITHUB_SHA"]
     notes = args.notes.read_text(encoding="utf-8")
     print(publish(api, args.channel, commit, notes, args.assets, args.bind))
 

@@ -1,6 +1,10 @@
 """Guard the manual fixed-policy publication workflow without dispatching it."""
 
+# cspell:ignore fromjson
+from contextlib import chdir
+from copy import deepcopy
 import hashlib
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -10,9 +14,16 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+from urllib.error import HTTPError
 
+from artifact_pipeline.export_uncertainty import build_sidecar
+from artifact_pipeline.play_lines import build_lines, decode_lines
 from artifact_pipeline.promotion_gate import release_summary
+from artifact_pipeline.test_play_lines import measured_fixture
+from scripts.publish_release_bundle import main as publish_main
 from test_cfr_inputs_workflow import guard_accepts, load
+from test_publish_release_bundle import TOKEN as API_TOKEN, TRANSPORT, OfflineAPI
 
 ROOT = Path(__file__).parent
 WORKFLOW = ROOT / ".github/workflows/publish-fixed-play.yml"
@@ -26,6 +37,7 @@ TOKEN = {"GH_TOKEN": "${{ github.token }}"}
 ASSETS = [
     "expected_play_points.client.json",
     "expected_play_points.json",
+    "expected_play_points.lines-v2.json",
     "expected_play_points.lines.json",
     "expected_play_points.uncertainty.json",
 ]
@@ -54,32 +66,65 @@ VERIFY = {
         ' and .conclusion == "success"\'\n'
     ),
     "Install pinned dependencies": "python -m pip install -r requirements.txt",
+    # Derived here from the measured full table, before anything is checked, so
+    # that a copy inside a later run's artifact is never the one published.
+    "Derive the v2 opening lines": (
+        "rm -f candidate/expected_play_points.lines-v2.json\n"
+        "python -S -m artifact_pipeline.play_lines \\\n"
+        "  --full candidate/expected_play_points.json \\\n"
+        "  --means candidate/expected_play_points.client.json \\\n"
+        "  --sidecar candidate/expected_play_points.uncertainty.json \\\n"
+        "  --output candidate/expected_play_points.lines-v2.json\n"
+    ),
     "Match the download to the committed digests": (
         "sha256sum --check --strict ../examples/fixed-play-release.sha256"
     ),
     "Verify the table and its companions": (
         'pin="$(jq -er .policy_manifest_sha256 examples/fixed-play-inputs.json)"\n'
-        "python -m scripts.verify_fixed_play_bundle \\\n"
-        '  --policy-manifest-sha256 "$pin" --release-samples 13000 \\\n'
-        "  --full candidate/expected_play_points.json \\\n"
-        "  --means candidate/expected_play_points.client.json \\\n"
-        "  --sidecar candidate/expected_play_points.uncertainty.json \\\n"
-        "  --lines candidate/expected_play_points.lines.json\n"
+        "for lines in lines lines-v2; do\n"
+        "  python -m scripts.verify_fixed_play_bundle \\\n"
+        '    --policy-manifest-sha256 "$pin" --release-samples 13000 \\\n'
+        "    --full candidate/expected_play_points.json \\\n"
+        "    --means candidate/expected_play_points.client.json \\\n"
+        "    --sidecar candidate/expected_play_points.uncertainty.json \\\n"
+        '    --lines "candidate/expected_play_points.$lines.json"\n'
+        "done\n"
     ),
     "Require the notes to quote the measured gate result": None,
-    "Download the release this would replace": (
-        'gh release download expected-play-points --repo "$GITHUB_REPOSITORY"'
-        " --dir previous\n"
-        'gh release view expected-play-points --repo "$GITHUB_REPOSITORY"'
-        " --json body --jq .body > previous/release-notes.md\n"
-    ),
 }
 PUBLISH = {
     "Match the download to the committed digests": VERIFY[
         "Match the download to the committed digests"
     ],
-    "Verify the attached release assets": (
-        'gh api "repos/$GITHUB_REPOSITORY/releases/tags/expected-play-points" |\n'
+    "Publish the play snapshot": (
+        'commit="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MEASUREMENT_RUN"'
+        ' --jq .head_sha)"\n'
+        "python -I scripts/publish_release_bundle.py expected-play-points \\\n"
+        "  examples/fixed-play-release.md \\\n"
+        "  candidate/expected_play_points.json \\\n"
+        "  candidate/expected_play_points.client.json \\\n"
+        "  candidate/expected_play_points.uncertainty.json \\\n"
+        "  candidate/expected_play_points.lines.json \\\n"
+        "  candidate/expected_play_points.lines-v2.json \\\n"
+        '  --commit "$commit" \\\n'
+        "  --bind expected_play_points.uncertainty.json source_full_sha256"
+        " expected_play_points.json \\\n"
+        "  --bind expected_play_points.uncertainty.json means_sha256"
+        " expected_play_points.client.json \\\n"
+        "  --bind expected_play_points.lines.json means_sha256"
+        " expected_play_points.client.json \\\n"
+        "  --bind expected_play_points.lines-v2.json means_sha256"
+        " expected_play_points.client.json\n"
+    ),
+    "Verify the published snapshot": (
+        'body="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/'
+        'expected-play-points-current" --jq .body)"\n'
+        "jq '{assets: [.assets | to_entries[]"
+        ' | {name: .key, digest: .value, state: "uploaded"}]}\' <<< "$body" |\n'
+        "  bash scripts/check_crib_release_assets.sh"
+        " examples/fixed-play-release.sha256\n"
+        'tag="$(jq -er .tag <<< "$body")"\n'
+        'gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" |\n'
         "  bash scripts/check_crib_release_assets.sh"
         " examples/fixed-play-release.sha256\n"
     ),
@@ -87,8 +132,8 @@ PUBLISH = {
 WITH_TOKEN = {
     "Require a protected release environment",
     "Check the measurement run",
-    "Download the release this would replace",
-    "Verify the attached release assets",
+    "Publish the play snapshot",
+    "Verify the published snapshot",
 }
 
 
@@ -107,7 +152,7 @@ class PublishFixedPlayWorkflowTest(unittest.TestCase):
     def run_step(self, step: dict, cwd: Path, **env: str) -> int:
         """Run a step's script as the job would."""
         result = subprocess.run(
-            ["bash", "-e", "-c", step["run"]],
+            ["bash", "-eo", "pipefail", "-c", step["run"]],
             cwd=cwd,
             env={**os.environ, "GITHUB_REPOSITORY": "o/r", **env},
             stdout=subprocess.DEVNULL,
@@ -184,14 +229,16 @@ class PublishFixedPlayWorkflowTest(unittest.TestCase):
                 "Install pinned dependencies",
                 "Download the measured table",
                 *list(VERIFY)[4:],
-                "Preserve the release this would replace",
+                "Preserve the derived lines",
             ],
             "publish": [
                 "actions/checkout",
+                "actions/setup-python",
                 "Download the measured table",
+                "Download the derived lines",
                 "Match the download to the committed digests",
-                "Publish the rolling release",
-                "Verify the attached release assets",
+                "Publish the play snapshot",
+                "Verify the published snapshot",
             ],
         }
         for job, scripts in (("verify", VERIFY), ("publish", PUBLISH)):
@@ -230,16 +277,224 @@ class PublishFixedPlayWorkflowTest(unittest.TestCase):
             )
             check = steps["Match the download to the committed digests"]
             self.assertEqual(check["working-directory"], "candidate")
-        release = self.publish["Publish the rolling release"]
-        self.assertRegex(release["uses"], r"\A\w+/action-gh-release@")
+        keep = self.verify["Preserve the derived lines"]["with"]
         self.assertEqual(
-            sorted(release["with"]["files"].split()),
-            [f"candidate/{asset}" for asset in ASSETS],
+            keep,
+            {
+                "name": "expected-play-points-lines-v2",
+                "path": "candidate/expected_play_points.lines-v2.json",
+                "if-no-files-found": "error",
+            },
         )
-        self.assertEqual(release["with"]["tag_name"], "expected-play-points")
-        self.assertEqual(release["with"]["fail_on_unmatched_files"], "true")
-        self.assertEqual(release["with"]["make_latest"], "false")
-        self.assertEqual(release["with"]["body_path"], "examples/fixed-play-release.md")
+        self.assertEqual(
+            self.publish["Download the derived lines"]["with"],
+            {"name": keep["name"], "path": "candidate"},
+        )
+
+    def test_no_job_writes_a_release_except_through_the_publisher(self) -> None:
+        # Catches a return to replacing assets in place, which can strand the
+        # app's inputs part way through.
+        for job in self.jobs.values():
+            for step in job["steps"]:
+                self.assertNotIn("action-gh-release", step.get("uses", ""))
+                self.assertNotRegex(
+                    step.get("run", ""), r"gh release (upload|edit|create|delete)"
+                )
+
+    def test_the_derived_lines_come_from_the_measured_table(self) -> None:
+        # Catches a derivation that keeps a downloaded v2 file, writes v1 under
+        # the v2 name, or reads something other than the downloaded pair.
+        full, means, _lines = measured_fixture(self)
+        candidate = self.folder / "candidate"
+        candidate.mkdir()
+        full_bytes = json.dumps(full).encode()
+        (candidate / "expected_play_points.json").write_bytes(full_bytes)
+        (candidate / "expected_play_points.client.json").write_bytes(means)
+        (candidate / "expected_play_points.uncertainty.json").write_text(
+            json.dumps(build_sidecar("play", full_bytes, means))
+        )
+        output = candidate / "expected_play_points.lines-v2.json"
+        output.write_text("a copy inside a later run's artifact")
+        (self.folder / "python").symlink_to(sys.executable)
+        step = self.verify["Derive the v2 opening lines"]
+        env = {
+            "PATH": f"{self.folder}{os.pathsep}{os.environ['PATH']}",
+            "PYTHONPATH": str(ROOT),
+        }
+        self.assertEqual(self.run_step(step, self.folder, **env), 0)
+        self.assertEqual(
+            decode_lines(output.read_bytes(), means, version=2),
+            build_lines(full, means, version=2),
+        )
+
+    def publisher_arguments(self) -> list[str]:
+        """Run the publish step's script and record the publisher's arguments."""
+        bin_folder = self.folder / "bin"
+        bin_folder.mkdir()
+        (bin_folder / "gh").write_text(
+            "#!/bin/sh\n"
+            '[ "$*" = "api repos/o/r/actions/runs/1 --jq .head_sha" ] || exit 1\n'
+            f"echo {'a' * 40}\n"
+        )
+        (bin_folder / "python").write_text(
+            f'#!/bin/sh\nprintf "%s\\n" "$@" > "{self.folder}/argv"\n'
+        )
+        for stub in bin_folder.iterdir():
+            stub.chmod(0o755)
+        path = f"{bin_folder}{os.pathsep}{os.environ['PATH']}"
+        step = self.publish["Publish the play snapshot"]
+        self.assertEqual(
+            self.run_step(step, self.folder, PATH=path, MEASUREMENT_RUN="1"), 0
+        )
+        argv = (self.folder / "argv").read_text().splitlines()
+        self.assertEqual(argv[:2], ["-I", "scripts/publish_release_bundle.py"])
+        return argv[1:]
+
+    def write_candidate(self, data: bytes) -> None:
+        """A paired five-file set under the names the workflow publishes."""
+        (self.folder / "candidate").mkdir(exist_ok=True)
+        (self.folder / "examples").mkdir(exist_ok=True)
+        (self.folder / "examples/fixed-play-release.md").write_text("Notes.\n")
+        means = hashlib.sha256(data).hexdigest()
+        full = b"full:" + data
+        paired = json.dumps({"means_sha256": means})
+        sidecar = {"source_full_sha256": hashlib.sha256(full).hexdigest()}
+        contents = {
+            "expected_play_points.json": full,
+            "expected_play_points.client.json": data,
+            "expected_play_points.uncertainty.json": json.dumps(
+                {**sidecar, "means_sha256": means}
+            ).encode(),
+            "expected_play_points.lines.json": paired.encode(),
+            "expected_play_points.lines-v2.json": paired.encode(),
+        }
+        for asset, content in contents.items():
+            (self.folder / "candidate" / asset).write_bytes(content)
+
+    def run_publisher(self, api: OfflineAPI, argv: list[str]) -> None:
+        env = {"GITHUB_REPOSITORY": "local/test", "GH_TOKEN": API_TOKEN}
+        with (
+            chdir(self.folder),
+            patch.dict("os.environ", env),
+            patch("sys.argv", argv),
+            patch("sys.stdout", StringIO()),
+            patch(TRANSPORT, side_effect=api.open),
+        ):
+            publish_main()
+
+    def selected(self, api: OfflineAPI) -> dict[str, str] | None:
+        """The pointer's inventory, required to be complete and published."""
+        pointer = api.releases.get("expected-play-points-current")
+        if pointer is None:
+            return None
+        manifest = json.loads(pointer["body"])
+        snapshot = api.releases[manifest["tag"]]
+        self.assertFalse(snapshot["draft"])
+        self.assertEqual(sorted(manifest["assets"]), ASSETS)
+        self.assertEqual(
+            {a["name"]: a["digest"] for a in snapshot["assets"]}, manifest["assets"]
+        )
+        return manifest["assets"]
+
+    def test_a_partial_publication_is_never_selected(self) -> None:
+        # Catches a file dropped from the set, or the pointer advanced before
+        # the whole set is published, at any write, lost before or after it.
+        argv = self.publisher_arguments()
+        for first in (True, False):
+            old = OfflineAPI()
+            if not first:
+                self.write_candidate(b"old")
+                self.run_publisher(old, argv)
+            previous = self.selected(old)
+            old.calls.clear()
+            self.write_candidate(b"new")
+            clean = deepcopy(old)
+            self.run_publisher(clean, argv)
+            expected = self.selected(clean)
+            writes = [n for n, method in enumerate(clean.calls, 1) if method != "GET"]
+            # The draft, five uploads, publishing it and setting the pointer.
+            self.assertEqual(len(writes), 8)
+            for count in writes:
+                for after in (False, True):
+                    with self.subTest(first=first, count=count, after=after):
+                        api = deepcopy(old)
+                        api.fault = (count, after)
+                        with self.assertRaises((HTTPError, KeyboardInterrupt)):
+                            self.run_publisher(api, argv)
+                        self.assertTrue(self.selected(api) in (previous, expected))
+                        api.fault = (0, False)
+                        self.run_publisher(api, argv)
+                        self.assertEqual(self.selected(api), expected)
+
+    def test_a_mismatched_or_missing_lines_file_publishes_nothing(self) -> None:
+        # Catches a lines file published without its means binding.
+        argv = self.publisher_arguments()
+        for asset in ("lines.json", "lines-v2.json"):
+            for content in ('{"means_sha256": "wrong"}', None):
+                with self.subTest(asset=asset, content=content):
+                    self.write_candidate(b"new")
+                    path = self.folder / f"candidate/expected_play_points.{asset}"
+                    if content is None:
+                        path.unlink()
+                    else:
+                        path.write_text(content)
+                    api = OfflineAPI()
+                    with self.assertRaises((ValueError, FileNotFoundError)):
+                        self.run_publisher(api, argv)
+                    self.assertEqual(api.calls, [])
+
+    @unittest.skipUnless(shutil.which("jq"), "needs jq")
+    def test_the_published_snapshot_must_hold_every_pinned_file(self) -> None:
+        # Catches a final check that accepts a snapshot short of a file or with
+        # other bytes.
+        step = self.publish["Verify the published snapshot"]
+        assets = [
+            {"name": line[66:], "digest": f"sha256:{line[:64]}", "state": "uploaded"}
+            for line in DIGESTS.read_text(encoding="utf-8").splitlines()
+        ]
+        pinned = {asset["name"]: asset["digest"] for asset in assets}
+
+        def point(inventory: dict) -> None:
+            body = json.dumps({"tag": "snapshot-1", "assets": inventory})
+            (self.folder / "pointer.json").write_text(json.dumps({"body": body}))
+
+        point(pinned)
+        # Answers only the pointer and the snapshot it names, applying --jq as
+        # gh does, so a wrong lookup fails.
+        stub = self.folder / "gh"
+        stub.write_text(
+            "#!/bin/sh\n"
+            'here="$(dirname "$0")"\n'
+            'case "$*" in\n'
+            '  "api repos/o/r/releases/tags/expected-play-points-current --jq "*)\n'
+            '    jq -r "$4" "$here/pointer.json" ;;\n'
+            '  "api repos/o/r/releases/tags/snapshot-1") cat "$here/response.json" ;;\n'
+            "  *) exit 1 ;;\n"
+            "esac\n"
+        )
+        stub.chmod(0o755)
+        path = f"{self.folder}{os.pathsep}{os.environ['PATH']}"
+
+        def run(found: list) -> int:
+            (self.folder / "response.json").write_text(json.dumps({"assets": found}))
+            return self.run_step(step, ROOT, PATH=path)
+
+        self.assertEqual(run(assets), 0)
+        changed = [{**assets[0], "digest": "sha256:" + "0" * 64}, *assets[1:]]
+        for found in (assets[:-1], changed, [*assets, assets[0]]):
+            self.assertNotEqual(run(found), 0)
+        # A lookup that prints the right snapshot and then fails.
+        working = stub.read_text()
+        stub.write_text(
+            working.replace(
+                '"$here/response.json" ;;', '"$here/response.json"; exit 1 ;;'
+            )
+        )
+        self.assertNotEqual(run(assets), 0)
+        stub.write_text(working)
+        for inventory in ({}, dict(list(pinned.items())[:-1])):
+            point(inventory)
+            self.assertNotEqual(run(assets), 0)
 
     @unittest.skipUnless(shutil.which("sha256sum"), "needs sha256sum")
     def test_the_digest_step_rejects_a_changed_or_missing_file(self) -> None:
@@ -337,13 +592,6 @@ class PublishFixedPlayWorkflowTest(unittest.TestCase):
         self.assertEqual(self.run_step(step, self.folder, **env), 0)
         copy.write_text(copy.read_text().replace("+0.5000", "+0.6000"))
         self.assertNotEqual(self.run_step(step, self.folder, **env), 0)
-
-    def test_the_replaced_assets_are_kept(self) -> None:
-        # Catches a publication that leaves nothing to restore from.
-        keep = self.verify["Preserve the release this would replace"]
-        self.assertEqual(keep["with"]["path"], "previous/")
-        self.assertEqual(keep["with"]["if-no-files-found"], "error")
-        self.assertEqual(keep["with"]["retention-days"], "90")
 
 
 if __name__ == "__main__":
