@@ -836,8 +836,9 @@ bundle from its retained release after the Actions artifact expires.
 See [the fixed-play archive runbook](docs/fixed-play-archives.md) for the
 separately approved bundle and CFR solve archives.
 The manual workflow `.github/workflows/publish-fixed-play.yml` publishes one
-finished measurement run, named in the workflow, without measuring again. It
-attaches only the bytes pinned in
+finished measurement run, named in the workflow, without measuring again, as a
+new play snapshot that `expected-play-points-current` then names. It publishes
+only the bytes pinned in
 [the release digests](examples/fixed-play-release.sha256), after the maintainer
 approves the `play-release` environment. See the fixed-policy
 contract for both workflows.

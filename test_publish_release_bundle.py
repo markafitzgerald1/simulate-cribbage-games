@@ -367,6 +367,42 @@ class TestPublication(unittest.TestCase):
             api.releases[tag]["body"], f"{NOTES}\nGenerated from commit `commit`.\n"
         )
 
+    def test_cli_records_a_named_generation_commit(self):
+        # Catches notes naming the publishing run's commit instead of the one
+        # the table was generated from.
+        files, _bindings = self.bundle(b"new")
+        notes = self.folder / "notes.md"
+        notes.write_text(NOTES, encoding="utf-8")
+        command = ["publish", "play", str(notes), *map(str, files), "--commit"]
+        env = {
+            "GITHUB_REPOSITORY": "local/test",
+            "GITHUB_SHA": "publishing-commit",
+            "GH_TOKEN": TOKEN,
+        }
+        measured = "0123456789abcdef" * 2 + "01234567"
+        for value in (measured, "", "null", measured[:-1]):
+            api = OfflineAPI()
+            output = StringIO()
+            with (
+                self.subTest(value=value),
+                patch.dict("os.environ", env),
+                patch("sys.argv", [*command, value]),
+                patch("sys.stdout", output),
+                patch("sys.stderr", StringIO()),
+                patch(TRANSPORT, side_effect=api.open),
+            ):
+                if value == measured:
+                    main()
+                    self.assertTrue(
+                        api.releases[output.getvalue().strip()]["body"].endswith(
+                            f"Generated from commit `{measured}`.\n"
+                        )
+                    )
+                else:
+                    with self.assertRaises(SystemExit):
+                        main()
+                    self.assertEqual(api.calls, [])
+
     def test_invalid_binding_metadata_reports_the_companion_and_field(self):
         for metadata in ([], {"means_sha256": None}, {"means_sha256": 42}):
             api = OfflineAPI()

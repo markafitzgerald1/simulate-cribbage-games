@@ -212,11 +212,12 @@ Its default source is the Actions artifact. The explicit archive source checks
 the pinned ZIP digest before extraction and passes the same manifest pin to
 the measurement CLI.
 
-`publish-fixed-play.yml` publishes one finished `measure-fixed-play.yml` run to
-the rolling `expected-play-points` release. It never measures. It is manual,
+`publish-fixed-play.yml` publishes one finished `measure-fixed-play.yml` run as
+a new `expected-play-points-snapshot-<id>` release and then moves the
+`expected-play-points-current` pointer to it. It never measures. It is manual,
 main-only and first-attempt-only, with the approval input `publish`, and it has
 no schedule. The run is the `MEASUREMENT_RUN` named in the workflow.
-`examples/fixed-play-release.sha256` pins the four released files' bytes and
+`examples/fixed-play-release.sha256` pins the five released files' bytes and
 `examples/fixed-play-release.md` holds the release notes. Change all three
 together, only from one such run, and never pin a table measured locally.
 
@@ -224,30 +225,37 @@ Its first job has a read-only token. It requires a reviewer on `play-release`
 whom an administrator cannot bypass, because Actions gives a job that names a
 missing environment an unprotected one. It checks that the named run is a
 successful first attempt of the measurement workflow on main, downloads that
-run's artifact, and matches it to the committed digests. `python -m
-scripts.verify_fixed_play_bundle` then recomputes both companions from the full
-table; with `--release-samples 13000` it also requires every canonical cell, its
+run's artifact, derives the v2 opening lines from its full table and matches the
+five files to the committed digests. `python -m
+scripts.verify_fixed_play_bundle` then recomputes the companions, with each
+lines schema, from the full table; with `--release-samples 13000` it also requires every canonical cell, its
 approved sample count, a passed enforced gate, truthful model limits, and zero
 missing-menu and off-support decisions. The release notes must quote the
-measured gate result. Last, it keeps the assets and notes the release held
-before as the artifact `expected-play-points-previous`, for 90 days.
+measured gate result.
 
-Its second job waits for the environment's approval. It downloads the artifact
-again, matches the digests again, attaches the four files in one
-`action-gh-release` call, and checks that the release holds exactly those files
-with those digests. Replacing four files is not atomic: if that call fails part
-way, dispatch the workflow again. To go back instead, download
-`expected-play-points-previous`, upload its four tables with `gh release upload
-expected-play-points --clobber` and restore its notes with `gh release edit
-expected-play-points --notes-file release-notes.md`. The app vendors its table,
-so nothing reads the release until someone updates that copy.
+Its second job waits for the environment's approval. It downloads the files
+again, matches the digests again and runs
+[the publisher](../scripts/publish_release_bundle.py), which checks that each
+companion names the exact table bytes, stages all five in a draft, verifies the
+draft and the published snapshot, and only then moves the pointer. Last, it
+checks that the pointer's snapshot holds exactly the pinned files. Readers of
+the pointer never see a partial set: after a failure, dispatch the workflow
+again, which stages a fresh snapshot or, if the pointer already names these
+bytes, only verifies it. No earlier release is changed, so to go back, edit the
+body of `expected-play-points-current` to name an earlier snapshot's `tag` and
+`assets`.
+
+Do not dispatch it until the trainer's updater follows the pointer
+([cribbage-trainer#1001](https://github.com/markafitzgerald1/cribbage-trainer/issues/1001)):
+the legacy `expected-play-points` downloads stay as they are, without an error
+to say they are old. The app vendors its table, so nothing changes there until
+someone updates that copy.
 
 The run shares the `expected-play-points-release` concurrency group with
 `generate-play-artifact.yml` and the sidecar backfill, from its first check
-until the end of its publication. `generate-play-artifact.yml` does not write
-these files: a manual run on main with `replace_release` publishes its own
-snapshot and moves `expected-play-points-current`, leaving the files here as
-they are.
+until the end of its publication. A manual `generate-play-artifact.yml` run on
+main with `replace_release` publishes to the same pointer, so the latest
+publication of either kind is the current one. Its snapshot has no v2 lines.
 Every job that can write the release waits for the `play-release` environment. A
 re-run keeps its original workflow file and a dispatch uses the one on its
 branch, so never re-run or dispatch either of them from before this change.

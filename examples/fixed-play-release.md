@@ -43,4 +43,5 @@ So a table does better in the pegging style it was measured in. This table's lea
 - `expected_play_points.json`: paired sampling statistics and point-type details.
 - `expected_play_points.client.json`: the lean table the browser reads.
 - `expected_play_points.uncertainty.json`: marginal uncertainty for the client means (see `docs/uncertainty-sidecars.md`).
-- `expected_play_points.lines.json`: observed first-exchange lines (see `docs/pegging-lines.md`).
+- `expected_play_points.lines.json`: observed first-exchange lines, schema v1 (see `docs/pegging-lines.md`).
+- `expected_play_points.lines-v2.json`: the same lines with every observed Dealer reply, schema v2.
