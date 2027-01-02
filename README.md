@@ -153,7 +153,8 @@ Both the play generation and fixed-policy measurement workflows also stage
 schemas retain counts for thin leads with null conditional mean and SE. The
 exporter reports minified and deterministic gzip sizes. The generation workflow
 publishes v1 beside the means in one verified play snapshot. The lines contract
-documents the offline re-export and what v2 publication still needs.
+documents the offline re-export. Only the manual fixed-play publication puts v2
+in a snapshot.
 
 The experimental shared-rank crib decomposition is isolated in
 `artifact_pipeline/crib_decomposition.py`. It is an opt-in library for the

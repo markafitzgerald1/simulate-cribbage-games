@@ -35,7 +35,8 @@ A maintainer can prevent changes by configuring an active tag ruleset for
 `cfr-solve-*` and `fixed-play-policy-inputs-*` before dispatch. Restrict
 updates and deletions without bypasses for competing writers and allow the
 workflow to create new tags. Repository-wide release immutability also
-applies to the rolling `expected-play-points` release.
+applies to the `expected-play-points` releases, including
+`expected-play-points-current`, whose body every publication edits.
 [Available rules for rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets).
 
 ## Recover a failed publication
@@ -90,9 +91,8 @@ creating a release.
 
 Publishing or restoring dated four-file tables is follow-up work. The
 publish workflow pins run 51894048878, whose measurement artifact expires on
-2027-03-26 at 04:02 UTC. Until that run is published, the rolling release
-has the four files of run 45535004794, whose artifact expires on
-2027-02-23 at 02:43 UTC. After publication, those four files are in the
-publish run's 90-day rollback artifact, which is temporary.
+2027-03-26 at 04:02 UTC. The rolling release has the four files of run
+45535004794, whose artifact expires on 2027-02-23 at 02:43 UTC. Publication
+creates a snapshot and leaves those files in place.
 The solve archive preserves inputs and evidence for rebuilding the bundle.
 The bundling workflow still reads Actions artifacts.

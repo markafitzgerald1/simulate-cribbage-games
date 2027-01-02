@@ -164,11 +164,11 @@ schema. It rebuilds the matching companion to verify the contents.
 ## Re-export from saved measurements
 
 Use the full table, client means and uncertainty sidecar from the same
-published measurement. When using the pinned one, verify the four measured
-files against the
-[fixed-play release pins](../examples/fixed-play-release.sha256) with
-`sha256sum --check --ignore-missing`, because the fifth pin is the v2 file
-this export makes, and check all five after it. Run the read-only exporter from a reviewed checkout and write to
+published measurement, here in `previous/`. When using the pinned one, check
+that folder against the
+[fixed-play release pins](../examples/fixed-play-release.sha256): first with
+`sha256sum --check --ignore-missing`, because the fifth pin is the v2 file this
+export makes, then without that flag after the export. Run the read-only exporter from a reviewed checkout and write to
 a new local path:
 
 ```sh
@@ -176,7 +176,7 @@ python -S -m artifact_pipeline.play_lines \
   --full previous/expected_play_points.json \
   --means previous/expected_play_points.client.json \
   --sidecar previous/expected_play_points.uncertainty.json \
-  --output expected_play_points.lines-v2.json
+  --output previous/expected_play_points.lines-v2.json
 ```
 
 The exporter rebuilds the sidecar in memory to verify the full table and

@@ -34,8 +34,8 @@ env:
   MEASUREMENT_RUN: "51894048878"
 
 jobs:
-  # The Python code and the packages it installs run only here, with a token
-  # that can only read.
+  # Installed packages and the code that computes from the download run only
+  # here, with a token that can only read.
   verify:
     if: >-
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
@@ -167,6 +167,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/expected-play-points-current" --jq '.body | fromjson | .tag')"
+          body="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/expected-play-points-current" --jq .body)"
+          jq '{assets: [.assets | to_entries[] | {name: .key, digest: .value, state: "uploaded"}]}' <<< "$body" |
+            bash scripts/check_crib_release_assets.sh examples/fixed-play-release.sha256
+          tag="$(jq -er .tag <<< "$body")"
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" |
             bash scripts/check_crib_release_assets.sh examples/fixed-play-release.sha256

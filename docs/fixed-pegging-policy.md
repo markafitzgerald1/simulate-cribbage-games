@@ -243,7 +243,10 @@ the pointer never see a partial set: after a failure, dispatch the workflow
 again, which stages a fresh snapshot or, if the pointer already names these
 bytes, only verifies it. No earlier release is changed, so to go back, edit the
 body of `expected-play-points-current` to name an earlier snapshot's `tag` and
-`assets`.
+`assets`. The first publication has no earlier snapshot: delete the
+`expected-play-points-current` release and its tag, which leaves readers on the
+legacy release. Notes are not part of that comparison, so a new dispatch with
+only edited notes leaves the published snapshot's notes as they were.
 
 Do not dispatch it until the trainer's updater follows the pointer
 ([cribbage-trainer#1001](https://github.com/markafitzgerald1/cribbage-trainer/issues/1001)):

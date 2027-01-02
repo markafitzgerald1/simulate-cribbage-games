@@ -726,7 +726,8 @@ the modal reply. V2 exports all observed reply counts in rank order and checks
 that they sum to that lead's count. Retain thin cells with counts and null
 mean/SE, and hash exact client means bytes. Published rounded SEs are not
 checkpoint moments. The generation and fixed-policy measurement jobs stage both
-schemas, and the release snapshot carries v1. Follow the lines contract before
+schemas. A generated snapshot carries v1, and the fixed-play publication both.
+Follow the lines contract before
 publishing v2 with its paired assets. Keep the companion in the same release
 snapshot as its means.
 Both opening lines schemas can carry the same means digest. Verify downloads

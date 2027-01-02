@@ -222,8 +222,8 @@ Use a fresh draft after an interrupted upload leaves a starter asset.
 In offline release tests, simulate workflow-file drift during generation.
 Release writes use live main while snapshot notes preserve the generation
 commit. See `AGENTS.md`, "Artifact Pipeline And Statistical Tables".
-Re-export from the saved measurement and keep the #289 publisher as a prerequisite for v2
-publication with its paired assets.
+Re-export from the saved measurement, and publish v2 only through the snapshot
+publisher with its paired assets.
 
 Publication rounding must normalize signed zero without altering checkpoint
 moments. Test modes where count and rank disagree, leads observed out of order,

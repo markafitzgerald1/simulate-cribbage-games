@@ -117,8 +117,13 @@ PUBLISH = {
         " expected_play_points.client.json\n"
     ),
     "Verify the published snapshot": (
-        'tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/'
-        "expected-play-points-current\" --jq '.body | fromjson | .tag')\"\n"
+        'body="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/'
+        'expected-play-points-current" --jq .body)"\n'
+        "jq '{assets: [.assets | to_entries[]"
+        ' | {name: .key, digest: .value, state: "uploaded"}]}\' <<< "$body" |\n'
+        "  bash scripts/check_crib_release_assets.sh"
+        " examples/fixed-play-release.sha256\n"
+        'tag="$(jq -er .tag <<< "$body")"\n'
         'gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" |\n'
         "  bash scripts/check_crib_release_assets.sh"
         " examples/fixed-play-release.sha256\n"
@@ -326,7 +331,11 @@ class PublishFixedPlayWorkflowTest(unittest.TestCase):
         """Run the publish step's script and record the publisher's arguments."""
         bin_folder = self.folder / "bin"
         bin_folder.mkdir()
-        (bin_folder / "gh").write_text(f"#!/bin/sh\necho {'a' * 40}\n")
+        (bin_folder / "gh").write_text(
+            "#!/bin/sh\n"
+            '[ "$*" = "api repos/o/r/actions/runs/1 --jq .head_sha" ] || exit 1\n'
+            f"echo {'a' * 40}\n"
+        )
         (bin_folder / "python").write_text(
             f'#!/bin/sh\nprintf "%s\\n" "$@" > "{self.folder}/argv"\n'
         )
@@ -391,29 +400,31 @@ class PublishFixedPlayWorkflowTest(unittest.TestCase):
         # Catches a file dropped from the set, or the pointer advanced before
         # the whole set is published, at any write, lost before or after it.
         argv = self.publisher_arguments()
-        old = OfflineAPI()
-        self.write_candidate(b"old")
-        self.run_publisher(old, argv)
-        previous = self.selected(old)
-        old.calls.clear()
-        self.write_candidate(b"new")
-        clean = deepcopy(old)
-        self.run_publisher(clean, argv)
-        expected = self.selected(clean)
-        writes = [n for n, method in enumerate(clean.calls, 1) if method != "GET"]
-        # The draft, five uploads, publishing it and moving the pointer.
-        self.assertEqual(len(writes), 8)
-        for count in writes:
-            for after in (False, True):
-                with self.subTest(count=count, after=after):
-                    api = deepcopy(old)
-                    api.fault = (count, after)
-                    with self.assertRaises((HTTPError, KeyboardInterrupt)):
+        for first in (True, False):
+            old = OfflineAPI()
+            if not first:
+                self.write_candidate(b"old")
+                self.run_publisher(old, argv)
+            previous = self.selected(old)
+            old.calls.clear()
+            self.write_candidate(b"new")
+            clean = deepcopy(old)
+            self.run_publisher(clean, argv)
+            expected = self.selected(clean)
+            writes = [n for n, method in enumerate(clean.calls, 1) if method != "GET"]
+            # The draft, five uploads, publishing it and setting the pointer.
+            self.assertEqual(len(writes), 8)
+            for count in writes:
+                for after in (False, True):
+                    with self.subTest(first=first, count=count, after=after):
+                        api = deepcopy(old)
+                        api.fault = (count, after)
+                        with self.assertRaises((HTTPError, KeyboardInterrupt)):
+                            self.run_publisher(api, argv)
+                        self.assertTrue(self.selected(api) in (previous, expected))
+                        api.fault = (0, False)
                         self.run_publisher(api, argv)
-                    self.assertTrue(self.selected(api) in (previous, expected))
-                    api.fault = (0, False)
-                    self.run_publisher(api, argv)
-                    self.assertEqual(self.selected(api), expected)
+                        self.assertEqual(self.selected(api), expected)
 
     def test_a_mismatched_or_missing_lines_file_publishes_nothing(self) -> None:
         # Catches a lines file published without its means binding.
@@ -441,8 +452,13 @@ class PublishFixedPlayWorkflowTest(unittest.TestCase):
             {"name": line[66:], "digest": f"sha256:{line[:64]}", "state": "uploaded"}
             for line in DIGESTS.read_text(encoding="utf-8").splitlines()
         ]
-        body = json.dumps({"tag": "snapshot-1", "assets": {}})
-        (self.folder / "pointer.json").write_text(json.dumps({"body": body}))
+        pinned = {asset["name"]: asset["digest"] for asset in assets}
+
+        def point(inventory: dict) -> None:
+            body = json.dumps({"tag": "snapshot-1", "assets": inventory})
+            (self.folder / "pointer.json").write_text(json.dumps({"body": body}))
+
+        point(pinned)
         # Answers only the pointer and the snapshot it names, applying --jq as
         # gh does, so a wrong lookup fails.
         stub = self.folder / "gh"
@@ -467,7 +483,11 @@ class PublishFixedPlayWorkflowTest(unittest.TestCase):
         changed = [{**assets[0], "digest": "sha256:" + "0" * 64}, *assets[1:]]
         for found in (assets[:-1], changed, [*assets, assets[0]]):
             self.assertNotEqual(run(found), 0)
+        for inventory in ({}, dict(list(pinned.items())[:-1])):
+            point(inventory)
+            self.assertNotEqual(run(assets), 0)
 
+    @unittest.skipUnless(shutil.which("sha256sum"), "needs sha256sum")
     def test_the_digest_step_rejects_a_changed_or_missing_file(self) -> None:
         # Catches a check that reads the wrong folder or ignores a mismatch.
         (self.folder / "examples").mkdir()
