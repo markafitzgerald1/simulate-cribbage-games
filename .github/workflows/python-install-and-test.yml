@@ -6,6 +6,10 @@ on:
     branches:
       - main
 
+# The jobs run third-party code, so the token can only read the repository.
+permissions:
+  contents: read
+
 # The matrices below keep the version literal on purpose. A strategy block is
 # evaluated before any checkout and cannot read .python-version, which the
 # single-version workflows use instead. The list is also what a second
@@ -18,9 +22,9 @@ jobs:
         python-version: ["3.14.10"]
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install dependencies
@@ -34,7 +38,7 @@ jobs:
           coverage report --data-file=.coverage.legacy --rcfile=.coveragerc-legacy
           coverage report --data-file=.coverage.legacy --fail-under=100 -m --include="scripts/check_legacy_pylint_ratchet.py"
       - name: Upload legacy coverage
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: artifact-coverage-legacy-${{ matrix.python-version }}
           path: .coverage.legacy
@@ -47,9 +51,9 @@ jobs:
         python-version: ["3.14.10"]
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install dependencies
@@ -60,7 +64,7 @@ jobs:
         run: |
           coverage run --data-file=.coverage.fast -m unittest discover artifact_pipeline
       - name: Upload fast artifact coverage
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: artifact-coverage-fast-${{ matrix.python-version }}
           path: .coverage.fast
@@ -80,9 +84,9 @@ jobs:
           - historical-flat-nobs
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install dependencies
@@ -93,7 +97,7 @@ jobs:
         run: |
           coverage run --data-file=.coverage.slow-${{ matrix.group }} scripts/run_slow_analytical_tests.py ${{ matrix.group }}
       - name: Upload slow artifact coverage
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: artifact-coverage-slow-${{ matrix.group }}-${{ matrix.python-version }}
           path: .coverage.slow-${{ matrix.group }}
@@ -110,9 +114,9 @@ jobs:
         python-version: ["3.14.10"]
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install dependencies
@@ -120,7 +124,7 @@ jobs:
           python -m pip install --upgrade pip
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
       - name: Download artifact coverage data
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: artifact-coverage-*-${{ matrix.python-version }}
           merge-multiple: true
@@ -136,13 +140,13 @@ jobs:
         python-version: ["3.14.10"]
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - name: Install dependencies
@@ -178,13 +182,13 @@ jobs:
         node-version: ["24"]
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node-version }}
       - name: Set up Java JDK (required by PMD CPD)
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: '17'
           distribution: 'temurin'
@@ -225,7 +229,7 @@ jobs:
         run: npm run e2e
       - name: Upload browser failure report and trace
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-failure-${{ matrix.node-version }}
           path: |
@@ -247,7 +251,7 @@ jobs:
       run:
         working-directory: native/cfr
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
       # On a pull request, HEAD is its merge into the base branch: HEAD^1 is
@@ -273,11 +277,11 @@ jobs:
       # Pinned so a new tool release cannot turn ci-passed red on its own.
       # Dependabot does not track these; bump them by hand.
       - name: Install cargo-llvm-cov, cargo-nextest and cargo-deny
-        uses: taiki-e/install-action@v2.87.32
+        uses: taiki-e/install-action@5488ac5a951645ce95062214902ac4b6bc1a1037 # v2.87.32
         with:
           tool: cargo-llvm-cov@0.9.1,cargo-nextest@0.9.149,cargo-deny@0.20.2
       - name: Set up Java JDK (required by PMD CPD)
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: '17'
           distribution: 'temurin'
