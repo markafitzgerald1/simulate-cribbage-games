@@ -509,6 +509,16 @@ ordinary way, so a digest of their files must also check that their cached
 bytecode is what the source compiles to. A shell with bytecode writing turned
 off hides such bugs, so a test of one must write the bytecode itself.
 
+`artifact_pipeline/legacy_engine.py` compares every import-time statement and
+heuristic function with the legacy file an approved CFR bundle was made with, so
+a legacy fix outside the heuristic must not add a module-level name or change a
+class, or the bundle stops loading. `simulate_game` returns `None` for a deal
+that fails the requested keeps, contradicts a replayed "Go", or ends before
+the replay and candidate are reached. These redraws share the 200,000 limit
+and retain the candidate. Only a candidate exceeding 31 advances the cycle
+without a sample. Exhaustion does not prove a history physically impossible,
+since the discard policy can exclude every legal completion.
+
 When artifact-pipeline comparisons call into `simulate_cribbage_games.py`, first
 add focused coverage for every legacy function, class, constant, and execution
 path used by that comparison. Do not use full-game comparison harnesses as a

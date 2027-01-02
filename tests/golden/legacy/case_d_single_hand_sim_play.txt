@@ -16,27 +16,27 @@ J♥ first play:   +0.000 ±  0.000 game points;   -1.867 ±  0.807 Δ-peg +   +
 5♣ first play:   +0.000 ±  0.000 game points;   -3.167 ±  0.892 Δ-peg +   +8.100 ±  1.401 Δ-hand +   -4.267 ±  0.819 crib =   +0.667 ±  2.246 overall
 Pone   plays J♥ for 10 ([J♥])
 Simulating each of the 4 possible dealer plays 30 times in order to select the play:
-5♦ first play:   +0.000 ±  0.000 game points;   -3.133 ±  0.750 Δ-peg +   -0.333 ±  1.121 Δ-hand +   -1.867 ±  0.448 crib =   -5.333 ±  1.601 overall
-9♠ first play:   +0.000 ±  0.000 game points;   -1.161 ±  0.958 Δ-peg +   -0.710 ±  1.132 Δ-hand +   -1.774 ±  0.601 crib =   -3.645 ±  1.704 overall
-A♦ first play:   +0.000 ±  0.000 game points;   -1.100 ±  0.810 Δ-peg +   -1.067 ±  1.021 Δ-hand +   -2.000 ±  0.532 crib =   -4.167 ±  1.272 overall
-A♥ first play:   +0.000 ±  0.000 game points;   -1.034 ±  0.698 Δ-peg +   -0.345 ±  0.914 Δ-hand +   -2.138 ±  0.539 crib =   -3.517 ±  1.141 overall
+5♦ first play:   +0.000 ±  0.000 game points;   -2.567 ±  0.801 Δ-peg +   -1.067 ±  1.295 Δ-hand +   -2.000 ±  0.410 crib =   -5.633 ±  1.819 overall
+9♠ first play:   +0.000 ±  0.000 game points;   -2.267 ±  0.819 Δ-peg +   -1.367 ±  1.014 Δ-hand +   -1.700 ±  0.507 crib =   -5.333 ±  1.411 overall
+A♦ first play:   +0.000 ±  0.000 game points;   -1.467 ±  0.702 Δ-peg +   -0.200 ±  0.956 Δ-hand +   -2.000 ±  0.623 crib =   -3.667 ±  1.022 overall
+A♥ first play:   +0.000 ±  0.000 game points;   -0.933 ±  0.830 Δ-peg +   +0.167 ±  0.820 Δ-hand +   -2.067 ±  0.571 crib =   -2.833 ±  1.247 overall
 Dealer plays 5♦ for 15 ([J♥,5♦])
 !15 for 2 points for Dealer. [0-2]
 Simulating each of the 3 possible pone plays 30 times in order to select the play:
-5♣ first play:   +0.000 ±  0.000 game points;   -2.500 ±  0.670 Δ-peg +   +5.063 ±  1.733 Δ-hand +   -3.562 ±  0.731 crib =   -1.000 ±  1.686 overall
-4♣ first play:   +0.000 ±  0.000 game points;   -4.419 ±  0.737 Δ-peg +   +5.677 ±  1.421 Δ-hand +   -4.032 ±  0.707 crib =   -2.774 ±  1.873 overall
-6♠ first play:   +0.000 ±  0.000 game points;   -4.519 ±  0.567 Δ-peg +   +6.741 ±  1.623 Δ-hand +   -3.667 ±  0.694 crib =   -1.444 ±  1.786 overall
+5♣ first play:   +0.000 ±  0.000 game points;   -2.600 ±  0.701 Δ-peg +   +6.133 ±  1.165 Δ-hand +   -4.100 ±  0.699 crib =   -0.567 ±  1.263 overall
+4♣ first play:   +0.000 ±  0.000 game points;   -3.567 ±  0.732 Δ-peg +   +5.433 ±  1.814 Δ-hand +   -3.533 ±  0.702 crib =   -1.667 ±  2.215 overall
+6♠ first play:   +0.000 ±  0.000 game points;   -5.233 ±  0.656 Δ-peg +   +5.767 ±  1.792 Δ-hand +   -3.633 ±  0.737 crib =   -3.100 ±  1.854 overall
 Pone   plays 5♣ for 20 ([J♥,5♦,5♣])
 !Pair for 2 points for Pone. [2-2]
 Simulating each of the 3 possible dealer plays 30 times in order to select the play:
-9♠ first play:   +0.000 ±  0.000 game points;   -2.143 ±  0.550 Δ-peg +   +1.643 ±  0.958 Δ-hand +   -1.714 ±  0.426 crib =   -2.214 ±  1.147 overall
-A♥ first play:   +0.000 ±  0.000 game points;   -0.182 ±  0.562 Δ-peg +   +2.364 ±  0.873 Δ-hand +   -1.818 ±  0.515 crib =   +0.364 ±  1.044 overall
-A♦ first play:   +0.000 ±  0.000 game points;   +0.310 ±  0.668 Δ-peg +   +0.931 ±  1.029 Δ-hand +   -1.310 ±  0.560 crib =   -0.069 ±  1.268 overall
+9♠ first play:   +0.000 ±  0.000 game points;   -2.533 ±  0.448 Δ-peg +   +2.000 ±  0.797 Δ-hand +   -1.433 ±  0.512 crib =   -1.967 ±  1.010 overall
+A♥ first play:   +0.000 ±  0.000 game points;   +0.067 ±  0.803 Δ-peg +   +1.367 ±  1.073 Δ-hand +   -1.800 ±  0.535 crib =   -0.367 ±  1.392 overall
+A♦ first play:   +0.000 ±  0.000 game points;   +0.233 ±  0.584 Δ-peg +   +1.667 ±  1.018 Δ-hand +   -1.633 ±  0.484 crib =   +0.267 ±  1.203 overall
 Dealer plays 9♠ for 29 ([J♥,5♦,5♣,9♠])
 Pone   says 'Go'
 Simulating each of the 2 possible dealer plays 30 times in order to select the play:
-A♦ first play:   +0.000 ±  0.000 game points;   -2.143 ±  0.649 Δ-peg +   +1.086 ±  0.738 Δ-hand +   -1.600 ±  0.477 crib =   -2.657 ±  1.007 overall
-A♥ first play:   +0.000 ±  0.000 game points;   -1.800 ±  0.679 Δ-peg +   +1.400 ±  0.707 Δ-hand +   -2.360 ±  0.758 crib =   -2.760 ±  1.301 overall
+A♦ first play:   +0.000 ±  0.000 game points;   -2.533 ±  0.308 Δ-peg +   +1.300 ±  0.573 Δ-hand +   -1.833 ±  0.580 crib =   -3.067 ±  0.967 overall
+A♥ first play:   +0.000 ±  0.000 game points;   -2.067 ±  0.363 Δ-peg +   +1.700 ±  0.710 Δ-hand +   -2.033 ±  0.613 crib =   -2.400 ±  0.979 overall
 Dealer plays A♦ for 30 ([J♥,5♦,5♣,9♠,Go,A♦])
 Pone   says 'Go'
 Dealer plays A♥ for 31 ([J♥,5♦,5♣,9♠,Go,A♦,Go,A♥])
@@ -47,8 +47,8 @@ Dealer says 'Go'
 !Go for 1 point for Dealer. [2-6]
 ---resetting play count to 0---
 Simulating each of the 2 possible pone plays 30 times in order to select the play:
-6♠ first play:   +0.000 ±  0.000 game points;   -3.000 ±  0.000 Δ-peg +   +7.000 ±  0.000 Δ-hand +   -2.300 ±  0.516 crib =   +1.700 ±  0.516 overall
-4♣ first play:   +0.000 ±  0.000 game points;   -3.000 ±  0.000 Δ-peg +   +7.000 ±  0.000 Δ-hand +   -3.833 ±  0.814 crib =   +0.167 ±  0.814 overall
+6♠ first play:   +0.000 ±  0.000 game points;   -3.000 ±  0.000 Δ-peg +   +7.000 ±  0.000 Δ-hand +   -3.467 ±  0.818 crib =   +0.533 ±  0.818 overall
+4♣ first play:   +0.000 ±  0.000 game points;   -3.000 ±  0.000 Δ-peg +   +7.000 ±  0.000 Δ-hand +   -2.667 ±  0.718 crib =   +1.333 ±  0.718 overall
 Pone   plays 6♠ for 6 ([J♥,5♦,5♣,9♠,Go,A♦,Go,A♥,Go,Go];[6♠])
 Dealer says 'Go'
 Pone   plays 4♣ for 10 ([J♥,5♦,5♣,9♠,Go,A♦,Go,A♥,Go,Go];[6♠,Go,4♣])

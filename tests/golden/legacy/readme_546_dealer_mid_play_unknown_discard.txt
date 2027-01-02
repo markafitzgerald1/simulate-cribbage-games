@@ -3,167 +3,129 @@ EXIT_CODE: 0
 Simulating 40 games of up to 1 hands each
 
 Mean play statistics 95% confidence intervals (n = 20):
-post-initial play T♥ (n=4):   +0.00000 ±  0.00000 game points;  +0.25000 Δ-peg +  +2.50000 Δ-hand +  -3.00000 crib =   -0.25000 ±  6.36988 overall
-First Pone                    Play  points:   +2.50000 ±  0.56579
-First Pone                    Hand  points:   +7.25000 ±  3.86855
+post-initial play T♥ (n=5):   +0.00000 ±  0.00000 game points;  +0.20000 Δ-peg +  +7.40000 Δ-hand +  -4.80000 crib =   +2.80000 ±  1.68602 overall
+post-initial play 9♠ (n=5):   +0.00000 ±  0.00000 game points;  -0.40000 Δ-peg +  +0.60000 Δ-hand +  -2.80000 crib =   -2.60000 ±  4.13919 overall
+First Pone                    Play  points:   +1.60000 ±  1.32931
+First Pone                    Hand  points:   +6.00000 ±  3.03636
 First Pone                    Crib  points:   +0.00000 ±  0.00000
-First Pone                    Total points:   +9.75000 ±  3.33530
+First Pone                    Total points:   +7.60000 ±  3.31460
 First Pone                    Game  points:   +0.00000 ±  0.00000
 First Pone                    Game  wins  :   +0.00000 ±  0.00000
 -----------------------------------------------------
-First Dealer                  Play  points:   +2.25000 ±  1.46997
-First Dealer                  Hand  points:   +4.75000 ±  2.31561
-First Dealer                  Crib  points:   +3.00000 ±  1.13159
-First Dealer                  Total points:  +10.00000 ±  3.91993
+First Dealer                  Play  points:   +2.00000 ±  0.87652
+First Dealer                  Hand  points:   +5.40000 ±  2.20005
+First Dealer                  Crib  points:   +2.80000 ±  1.99878
+First Dealer                  Total points:  +10.20000 ±  2.65862
 First Dealer                  Game  points:   +0.00000 ±  0.00000
 First Dealer                  Game  wins  :   +0.00000 ±  0.00000
 -----------------------------------------------------
-First Pone minus First Dealer Play  points:   +0.25000 ±  1.46997
-First Pone minus First Dealer Hand  points:   +2.50000 ±  5.33768
-First Pone minus First Dealer Crib  points:   -3.00000 ±  1.13159
-First Pone minus First Dealer Total points:   -0.25000 ±  6.36988
+First Pone minus First Dealer Play  points:   -0.40000 ±  2.01791
+First Pone minus First Dealer Hand  points:   +0.60000 ±  4.40883
+First Pone minus First Dealer Crib  points:   -2.80000 ±  1.99878
+First Pone minus First Dealer Total points:   -2.60000 ±  4.13919
 First Pone minus First Dealer Game  points:   +0.00000 ±  0.00000
-post-initial play 9♠ (n=6):   +0.00000 ±  0.00000 game points;  +0.16667 Δ-peg +  +3.00000 Δ-hand +  -4.00000 crib =   -0.83333 ±  3.62873 overall
-First Pone                    Play  points:   +2.50000 ±  1.65923
-First Pone                    Hand  points:   +7.66667 ±  3.84295
+post-initial play 8♣ (n=5):   +0.00000 ±  0.00000 game points;  -2.20000 Δ-peg +  +2.00000 Δ-hand +  -5.00000 crib =   -5.20000 ±  1.30009 overall
+First Pone                    Play  points:   +1.60000 ±  1.81760
+First Pone                    Hand  points:   +7.20000 ±  1.99878
 First Pone                    Crib  points:   +0.00000 ±  0.00000
-First Pone                    Total points:  +10.16667 ±  3.90083
+First Pone                    Total points:   +8.80000 ±  3.47307
 First Pone                    Game  points:   +0.00000 ±  0.00000
 First Pone                    Game  wins  :   +0.00000 ±  0.00000
 -----------------------------------------------------
-First Dealer                  Play  points:   +2.33333 ±  0.96903
-First Dealer                  Hand  points:   +4.66667 ±  1.48980
-First Dealer                  Crib  points:   +4.00000 ±  2.86271
-First Dealer                  Total points:  +11.00000 ±  3.43227
+First Dealer                  Play  points:   +3.80000 ±  2.26882
+First Dealer                  Hand  points:   +5.20000 ±  1.56797
+First Dealer                  Crib  points:   +5.00000 ±  2.90710
+First Dealer                  Total points:  +14.00000 ±  2.55548
 First Dealer                  Game  points:   +0.00000 ±  0.00000
 First Dealer                  Game  wins  :   +0.00000 ±  0.00000
 -----------------------------------------------------
-First Pone minus First Dealer Play  points:   +0.16667 ±  2.34195
-First Pone minus First Dealer Hand  points:   +3.00000 ±  4.49796
-First Pone minus First Dealer Crib  points:   -4.00000 ±  2.86271
-First Pone minus First Dealer Total points:   -0.83333 ±  3.62873
+First Pone minus First Dealer Play  points:   -2.20000 ±  3.30299
+First Pone minus First Dealer Hand  points:   +2.00000 ±  2.47918
+First Pone minus First Dealer Crib  points:   -5.00000 ±  2.90710
+First Pone minus First Dealer Total points:   -5.20000 ±  1.30009
 First Pone minus First Dealer Game  points:   +0.00000 ±  0.00000
-post-initial play 4♦ (n=7):   +0.00000 ±  0.00000 game points;  -0.85714 Δ-peg +  +2.28571 Δ-hand +  -4.85714 crib =   -3.42857 ±  4.74066 overall
-First Pone                    Play  points:   +2.71429 ±  2.44629
-First Pone                    Hand  points:   +7.28571 ±  3.16365
+post-initial play 4♦ (n=5):   +0.00000 ±  0.00000 game points;  -3.60000 Δ-peg +  +0.00000 Δ-hand +  -4.80000 crib =   -8.40000 ±  2.44799 overall
+First Pone                    Play  points:   +1.00000 ±  0.00000
+First Pone                    Hand  points:   +5.40000 ±  3.69805
 First Pone                    Crib  points:   +0.00000 ±  0.00000
-First Pone                    Total points:  +10.00000 ±  5.02433
+First Pone                    Total points:   +6.40000 ±  3.69805
 First Pone                    Game  points:   +0.00000 ±  0.00000
 First Pone                    Game  wins  :   +0.00000 ±  0.00000
 -----------------------------------------------------
-First Dealer                  Play  points:   +3.57143 ±  0.58286
-First Dealer                  Hand  points:   +5.00000 ±  1.65647
-First Dealer                  Crib  points:   +4.85714 ±  2.39773
-First Dealer                  Total points:  +13.42857 ±  2.33702
+First Dealer                  Play  points:   +4.60000 ±  0.99939
+First Dealer                  Hand  points:   +5.40000 ±  2.20005
+First Dealer                  Crib  points:   +4.80000 ±  2.65862
+First Dealer                  Total points:  +14.80000 ±  3.36064
 First Dealer                  Game  points:   +0.00000 ±  0.00000
 First Dealer                  Game  wins  :   +0.00000 ±  0.00000
 -----------------------------------------------------
-First Pone minus First Dealer Play  points:   -0.85714 ±  2.78591
-First Pone minus First Dealer Hand  points:   +2.28571 ±  3.62194
-First Pone minus First Dealer Crib  points:   -4.85714 ±  2.39773
-First Pone minus First Dealer Total points:   -3.42857 ±  4.74066
-First Pone minus First Dealer Game  points:   +0.00000 ±  0.00000
-post-initial play 8♣ (n=3):   +0.00000 ±  0.00000 game points;  -0.66667 Δ-peg +  +2.00000 Δ-hand +  -5.66667 crib =   -4.33333 ±  3.45705 overall
-First Pone                    Play  points:   +1.33333 ±  0.65332
-First Pone                    Hand  points:   +8.00000 ±  2.26317
-First Pone                    Crib  points:   +0.00000 ±  0.00000
-First Pone                    Total points:   +9.33333 ±  1.72853
-First Pone                    Game  points:   +0.00000 ±  0.00000
-First Pone                    Game  wins  :   +0.00000 ±  0.00000
------------------------------------------------------
-First Dealer                  Play  points:   +2.00000 ±  1.95996
-First Dealer                  Hand  points:   +6.00000 ±  1.95996
-First Dealer                  Crib  points:   +5.66667 ±  0.65332
-First Dealer                  Total points:  +13.66667 ±  1.72853
-First Dealer                  Game  points:   +0.00000 ±  0.00000
-First Dealer                  Game  wins  :   +0.00000 ±  0.00000
------------------------------------------------------
-First Pone minus First Dealer Play  points:   -0.66667 ±  1.30664
-First Pone minus First Dealer Hand  points:   +2.00000 ±  2.99389
-First Pone minus First Dealer Crib  points:   -5.66667 ±  0.65332
-First Pone minus First Dealer Total points:   -4.33333 ±  3.45705
+First Pone minus First Dealer Play  points:   -3.60000 ±  0.99939
+First Pone minus First Dealer Hand  points:   +0.00000 ±  3.45087
+First Pone minus First Dealer Crib  points:   -4.80000 ±  2.65862
+First Pone minus First Dealer Total points:   -8.40000 ±  2.44799
 First Pone minus First Dealer Game  points:   +0.00000 ±  0.00000
 Simulated 20 games at <SPEED> games/s (<TIME> ns/game) in <ELAPSED> s
 Mean play statistics 95% confidence intervals (n = 40):
-post-initial play T♥ (n=10):   +0.00000 ±  0.00000 game points;  -0.00000 Δ-peg +  +4.00000 Δ-hand +  -4.00000 crib =   +0.00000 ±  2.72522 overall
-First Pone                    Play  points:   +2.00000 ±  0.71568
-First Pone                    Hand  points:   +8.90000 ±  2.19520
+post-initial play T♥ (n=5):   +0.00000 ±  0.00000 game points;  +0.20000 Δ-peg +  +7.40000 Δ-hand +  -4.80000 crib =   +2.80000 ±  1.68602 overall
+post-initial play 9♠ (n=12):   +0.00000 ±  0.00000 game points;  -1.58333 Δ-peg +  +2.58333 Δ-hand +  -3.33333 crib =   -2.33333 ±  2.36791 overall
+First Pone                    Play  points:   +1.08333 ±  0.85154
+First Pone                    Hand  points:   +7.50000 ±  1.93756
 First Pone                    Crib  points:   +0.00000 ±  0.00000
-First Pone                    Total points:  +10.90000 ±  1.85824
+First Pone                    Total points:   +8.58333 ±  2.20400
 First Pone                    Game  points:   +0.00000 ±  0.00000
 First Pone                    Game  wins  :   +0.00000 ±  0.00000
 -----------------------------------------------------
-First Dealer                  Play  points:   +2.00000 ±  0.65332
-First Dealer                  Hand  points:   +4.90000 ±  0.98865
-First Dealer                  Crib  points:   +4.00000 ±  1.93806
-First Dealer                  Total points:  +10.90000 ±  2.23375
+First Dealer                  Play  points:   +2.66667 ±  0.65332
+First Dealer                  Hand  points:   +4.91667 ±  1.00804
+First Dealer                  Crib  points:   +3.33333 ±  1.62437
+First Dealer                  Total points:  +10.91667 ±  1.78036
 First Dealer                  Game  points:   +0.00000 ±  0.00000
 First Dealer                  Game  wins  :   +0.00000 ±  0.00000
 -----------------------------------------------------
-First Pone minus First Dealer Play  points:   -0.00000 ±  0.96903
-First Pone minus First Dealer Hand  points:   +4.00000 ±  2.75637
-First Pone minus First Dealer Crib  points:   -4.00000 ±  1.93806
-First Pone minus First Dealer Total points:   +0.00000 ±  2.72522
+First Pone minus First Dealer Play  points:   -1.58333 ±  1.06421
+First Pone minus First Dealer Hand  points:   +2.58333 ±  2.36944
+First Pone minus First Dealer Crib  points:   -3.33333 ±  1.62437
+First Pone minus First Dealer Total points:   -2.33333 ±  2.36791
 First Pone minus First Dealer Game  points:   +0.00000 ±  0.00000
-post-initial play 9♠ (n=11):   +0.00000 ±  0.00000 game points;  -0.36364 Δ-peg +  +3.72727 Δ-hand +  -3.45455 crib =   -0.09091 ±  2.48557 overall
-First Pone                    Play  points:   +2.27273 ±  1.24215
-First Pone                    Hand  points:   +8.18182 ±  2.33135
+post-initial play 4♦ (n=12):   +0.00000 ±  0.00000 game points;  -2.41667 Δ-peg +  +2.91667 Δ-hand +  -3.50000 crib =   -3.00000 ±  4.22024 overall
+First Pone                    Play  points:   +1.83333 ±  1.15282
+First Pone                    Hand  points:   +7.75000 ±  2.37762
 First Pone                    Crib  points:   +0.00000 ±  0.00000
-First Pone                    Total points:  +10.45455 ±  2.38387
+First Pone                    Total points:   +9.58333 ±  3.17741
 First Pone                    Game  points:   +0.00000 ±  0.00000
 First Pone                    Game  wins  :   +0.00000 ±  0.00000
 -----------------------------------------------------
-First Dealer                  Play  points:   +2.63636 ±  0.60685
-First Dealer                  Hand  points:   +4.45455 ±  0.89089
-First Dealer                  Crib  points:   +3.45455 ±  1.67904
-First Dealer                  Total points:  +10.54545 ±  1.91241
+First Dealer                  Play  points:   +4.25000 ±  0.84007
+First Dealer                  Hand  points:   +4.83333 ±  1.01881
+First Dealer                  Crib  points:   +3.50000 ±  1.60937
+First Dealer                  Total points:  +12.58333 ±  2.20400
 First Dealer                  Game  points:   +0.00000 ±  0.00000
 First Dealer                  Game  wins  :   +0.00000 ±  0.00000
 -----------------------------------------------------
-First Pone minus First Dealer Play  points:   -0.36364 ±  1.67715
-First Pone minus First Dealer Hand  points:   +3.72727 ±  2.64402
-First Pone minus First Dealer Crib  points:   -3.45455 ±  1.67904
-First Pone minus First Dealer Total points:   -0.09091 ±  2.48557
+First Pone minus First Dealer Play  points:   -2.41667 ±  1.59042
+First Pone minus First Dealer Hand  points:   +2.91667 ±  2.60352
+First Pone minus First Dealer Crib  points:   -3.50000 ±  1.60937
+First Pone minus First Dealer Total points:   -3.00000 ±  4.22024
 First Pone minus First Dealer Game  points:   +0.00000 ±  0.00000
-post-initial play 4♦ (n=11):   +0.00000 ±  0.00000 game points;  -0.72727 Δ-peg +  +3.09091 Δ-hand +  -4.36364 crib =   -2.00000 ±  4.02542 overall
-First Pone                    Play  points:   +2.63636 ±  1.79775
-First Pone                    Hand  points:   +7.90909 ±  2.54115
+post-initial play 8♣ (n=11):   +0.00000 ±  0.00000 game points;  -2.72727 Δ-peg +  +3.45455 Δ-hand +  -4.18182 crib =   -3.45455 ±  2.32453 overall
+First Pone                    Play  points:   +1.36364 ±  1.12971
+First Pone                    Hand  points:   +8.18182 ±  1.44314
 First Pone                    Crib  points:   +0.00000 ±  0.00000
-First Pone                    Total points:  +10.54545 ±  3.79650
+First Pone                    Total points:   +9.54545 ±  2.00164
 First Pone                    Game  points:   +0.00000 ±  0.00000
 First Pone                    Game  wins  :   +0.00000 ±  0.00000
 -----------------------------------------------------
-First Dealer                  Play  points:   +3.36364 ±  0.39842
-First Dealer                  Hand  points:   +4.81818 ±  1.08382
-First Dealer                  Crib  points:   +4.36364 ±  1.65620
-First Dealer                  Total points:  +12.54545 ±  1.74032
+First Dealer                  Play  points:   +4.09091 ±  1.35930
+First Dealer                  Hand  points:   +4.72727 ±  0.83952
+First Dealer                  Crib  points:   +4.18182 ±  1.55944
+First Dealer                  Total points:  +13.00000 ±  1.73301
 First Dealer                  Game  points:   +0.00000 ±  0.00000
 First Dealer                  Game  wins  :   +0.00000 ±  0.00000
 -----------------------------------------------------
-First Pone minus First Dealer Play  points:   -0.72727 ±  1.97931
-First Pone minus First Dealer Hand  points:   +3.09091 ±  2.93643
-First Pone minus First Dealer Crib  points:   -4.36364 ±  1.65620
-First Pone minus First Dealer Total points:   -2.00000 ±  4.02542
-First Pone minus First Dealer Game  points:   +0.00000 ±  0.00000
-post-initial play 8♣ (n=8):   +0.00000 ±  0.00000 game points;  -2.00000 Δ-peg +  +3.25000 Δ-hand +  -3.25000 crib =   -2.00000 ±  2.51216 overall
-First Pone                    Play  points:   +1.00000 ±  0.52382
-First Pone                    Hand  points:   +8.00000 ±  0.97998
-First Pone                    Crib  points:   +0.00000 ±  0.00000
-First Pone                    Total points:   +9.00000 ±  0.74080
-First Pone                    Game  points:   +0.00000 ±  0.00000
-First Pone                    Game  wins  :   +0.00000 ±  0.00000
------------------------------------------------------
-First Dealer                  Play  points:   +3.00000 ±  1.48159
-First Dealer                  Hand  points:   +4.75000 ±  1.09565
-First Dealer                  Crib  points:   +3.25000 ±  1.51592
-First Dealer                  Total points:  +11.00000 ±  2.42886
-First Dealer                  Game  points:   +0.00000 ±  0.00000
-First Dealer                  Game  wins  :   +0.00000 ±  0.00000
------------------------------------------------------
-First Pone minus First Dealer Play  points:   -2.00000 ±  1.73732
-First Pone minus First Dealer Hand  points:   +3.25000 ±  1.42254
-First Pone minus First Dealer Crib  points:   -3.25000 ±  1.51592
-First Pone minus First Dealer Total points:   -2.00000 ±  2.51216
+First Pone minus First Dealer Play  points:   -2.72727 ±  2.06564
+First Pone minus First Dealer Hand  points:   +3.45455 ±  1.89406
+First Pone minus First Dealer Crib  points:   -4.18182 ±  1.55944
+First Pone minus First Dealer Total points:   -3.45455 ±  2.32453
 First Pone minus First Dealer Game  points:   +0.00000 ±  0.00000
 Simulated 40 games at <SPEED> games/s (<TIME> ns/game) in <ELAPSED> s
 Simulated 40 games with 1 worker processes at <SPEED> games/s (<TIME> ns/game) in <ELAPSED> s

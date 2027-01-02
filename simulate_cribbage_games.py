@@ -686,7 +686,8 @@ def simulate_game(
     post_initial_play: Optional[Card],
     initial_play_actions: List[PlayAction],
     hide_play_actions: bool,
-) -> GameSimulationResult:
+) -> Optional[GameSimulationResult]:
+    """Play one game; None if the deal cannot reach the requested play."""
     assert (
         len(set(first_pone_dealt_cards + first_pone_kept_cards)) <= DEALT_CARDS_LEN
     ), (
@@ -714,8 +715,8 @@ def simulate_game(
         Points(0),
         Points(0),
     )
-    non_kept_initial_played_card_played: bool = False
-    not_all_kept_cards_in_kept_hand: bool = False
+    remaining_initial_play_actions = list(initial_play_actions)
+    remaining_post_initial_play = post_initial_play
     post_initial_play_is_illegal: bool = False
     start_of_hand_scores: List[StartOfHandScore] = []
     for hand in range(maximum_hands_per_game):
@@ -866,8 +867,7 @@ def simulate_game(
                             f" {Hand(set(pone_kept_cards).difference(kept_pone_hand))}"
                             " would not be kept by pone"
                         )
-                    not_all_kept_cards_in_kept_hand = True
-                    break
+                    return None
         elif not (
             is_first_simulation_hand and first_pone_select_each_possible_kept_hand
         ):
@@ -1049,8 +1049,7 @@ def simulate_game(
                             f" {Hand(set(dealer_kept_cards).difference(kept_dealer_hand))} "
                             "would not be kept by dealer"
                         )
-                    not_all_kept_cards_in_kept_hand = True
-                    break
+                    return None
         elif not (
             is_first_simulation_hand and first_dealer_select_each_possible_kept_hand
         ):
@@ -1266,8 +1265,8 @@ def simulate_game(
         most_recently_played_index = None
         most_recently_played_index_count = 0
         plays_to_31: List[PlayTo31] = [create_play_to_31()]
-        remaining_initial_play_actions: List[PlayAction] = list(initial_play_actions)
-        remaining_post_initial_play = post_initial_play
+        # Replay state belongs to the whole simulation. A winning cut
+        # can skip this loop, and later hands must not replay the prefix.
         while hands[0] or hands[1]:
             legal_play_actions: List[PlayAction] = [
                 card
@@ -1285,19 +1284,19 @@ def simulate_game(
                 or player_to_play == 1
                 and hand_dealer_is_this_simulation_first_pone
             )
-            if len(legal_play_actions) > 1 and (
-                first_pone_to_play
-                and first_pone_play_based_on_simulations
-                or not first_pone_to_play
-                and first_dealer_play_based_on_simulations
+            simulated_play_count = (
+                first_pone_play_based_on_simulations
+                if first_pone_to_play
+                else first_dealer_play_based_on_simulations
+            )
+            # A replay and its candidate take precedence over a fresh
+            # rollout, even when several legal actions are available.
+            if (
+                not remaining_initial_play_actions
+                and remaining_post_initial_play is None
+                and len(legal_play_actions) > 1
+                and simulated_play_count
             ):
-                if first_pone_to_play and first_pone_play_based_on_simulations:
-                    simulated_play_count = first_pone_play_based_on_simulations
-                elif not first_pone_to_play and first_dealer_play_based_on_simulations:
-                    simulated_play_count = first_dealer_play_based_on_simulations
-                else:
-                    raise AssertionError()
-
                 player_to_play_play = play_based_on_simulation(
                     simulated_play_count,
                     (
@@ -1346,9 +1345,10 @@ def simulate_game(
                     and (not remaining_initial_play_actions)
                     and remaining_post_initial_play
                 ):
+                    # A missing card depends on the deal. Exceeding 31
+                    # depends only on the replay and the candidate.
                     if remaining_post_initial_play not in hands[player_to_play]:
-                        non_kept_initial_played_card_played = True
-                        break
+                        return None
                     if (
                         play_count + remaining_post_initial_play.count
                         > THIRTY_ONE_COUNT
@@ -1359,6 +1359,10 @@ def simulate_game(
                     remaining_post_initial_play = None
                 elif is_first_simulation_hand and remaining_initial_play_actions:
                     player_to_play_play = remaining_initial_play_actions.pop(0)
+                    if str(player_to_play_play) == Go.STR and any(
+                        isinstance(action, Card) for action in legal_play_actions
+                    ):
+                        return None
                 elif (
                     len(legal_play_actions) == 1
                     and select_play  # pylint: disable=comparison-with-callable
@@ -1618,10 +1622,11 @@ def simulate_game(
 
             player_to_play = 1 if player_to_play == 0 else 0
 
+        # A replay or candidate left over after the first hand can never be used.
         if (
-            not_all_kept_cards_in_kept_hand
-            or non_kept_initial_played_card_played
-            or post_initial_play_is_illegal
+            post_initial_play_is_illegal
+            or remaining_initial_play_actions
+            or remaining_post_initial_play is not None
             or game_over(game_score)
         ):
             break
@@ -1687,6 +1692,13 @@ def simulate_game(
         if game_over(game_score):
             break
 
+    # A winning cut or pegging score can end the game before the
+    # requested decision. A win on the candidate itself still counts.
+    if remaining_initial_play_actions or (
+        remaining_post_initial_play is not None and not post_initial_play_is_illegal
+    ):
+        return None
+
     if (
         first_pone_dealt_cards
         and len(first_pone_dealt_cards) > 1
@@ -1706,9 +1718,7 @@ def simulate_game(
         kept_cards,
         game_score,
         start_of_hand_scores,
-        not_all_kept_cards_in_kept_hand
-        or non_kept_initial_played_card_played
-        or post_initial_play_is_illegal,
+        post_initial_play_is_illegal,
     )
 
 
@@ -1971,6 +1981,7 @@ def simulate_games(
         )
         dropped_initial_plays = set()
         post_initial_player = len(initial_play_actions) % 2
+        rejected_deals = 0
         for game in range(process_game_count):
             post_initial_play: Optional[Card] = None
             game_simulation_result: Optional[GameSimulationResult] = None
@@ -1997,41 +2008,80 @@ def simulate_games(
                     ):
                         post_initial_play = next(dealer_kept_cards_possible_plays_cycle)
 
-                game_simulation_result = simulate_game(
-                    first_pone_dealt_cards,
-                    first_dealer_dealt_cards,
-                    deck_less_fixed_cards,
-                    first_pone_kept_including_played_cards,
-                    first_dealer_kept_including_played_cards,
-                    initial_starter,
-                    maximum_hands_per_game,
-                    first_pone_select_kept_cards,
-                    first_pone_discard_based_on_simulations,
-                    first_pone_select_each_possible_kept_hand,
-                    first_dealer_select_kept_cards,
-                    first_dealer_discard_based_on_simulations,
-                    first_dealer_select_each_possible_kept_hand,
-                    first_pone_select_play,
-                    first_pone_play_based_on_simulations,
-                    first_dealer_select_play,
-                    first_dealer_play_based_on_simulations,
-                    coach_discard_simulated_hand_count,
-                    coach_play_simulated_hand_count,
-                    tally_start_of_hand_position_results,
-                    estimate_first_pone_incomplete_game_wins_and_game_points,
-                    estimate_first_dealer_incomplete_game_wins_and_game_points,
-                    start_of_hand_position_results_tallies,
-                    hide_first_pone_hands,
-                    hide_first_dealer_hands,
-                    pone_dealt_cards_possible_keeps_cycle,
-                    dealer_dealt_cards_possible_keeps_cycle,
-                    dropped_keeps,
-                    initial_first_pone_score,
-                    initial_first_dealer_score,
-                    post_initial_play,
-                    initial_play_actions,
-                    hide_play_actions,
+                # Choose the keeps before redrawing, so a rejected deal keeps them.
+                pone_keep_cycle = (
+                    itertools.cycle(
+                        [
+                            next(
+                                possible_keep
+                                for possible_keep in pone_dealt_cards_possible_keeps_cycle
+                                if possible_keep not in dropped_keeps
+                            )
+                        ]
+                    )
+                    if pone_dealt_cards_possible_keeps
+                    else pone_dealt_cards_possible_keeps_cycle
                 )
+                dealer_keep_cycle = (
+                    itertools.cycle(
+                        [
+                            next(
+                                possible_keep
+                                for possible_keep in dealer_dealt_cards_possible_keeps_cycle
+                                if possible_keep not in dropped_keeps
+                            )
+                        ]
+                    )
+                    if dealer_dealt_cards_possible_keeps
+                    else dealer_dealt_cards_possible_keeps_cycle
+                )
+
+                # Redraw incompatible deals without advancing the candidate.
+                while True:
+                    game_simulation_result = simulate_game(
+                        first_pone_dealt_cards,
+                        first_dealer_dealt_cards,
+                        deck_less_fixed_cards,
+                        first_pone_kept_including_played_cards,
+                        first_dealer_kept_including_played_cards,
+                        initial_starter,
+                        maximum_hands_per_game,
+                        first_pone_select_kept_cards,
+                        first_pone_discard_based_on_simulations,
+                        first_pone_select_each_possible_kept_hand,
+                        first_dealer_select_kept_cards,
+                        first_dealer_discard_based_on_simulations,
+                        first_dealer_select_each_possible_kept_hand,
+                        first_pone_select_play,
+                        first_pone_play_based_on_simulations,
+                        first_dealer_select_play,
+                        first_dealer_play_based_on_simulations,
+                        coach_discard_simulated_hand_count,
+                        coach_play_simulated_hand_count,
+                        tally_start_of_hand_position_results,
+                        estimate_first_pone_incomplete_game_wins_and_game_points,
+                        estimate_first_dealer_incomplete_game_wins_and_game_points,
+                        start_of_hand_position_results_tallies,
+                        hide_first_pone_hands,
+                        hide_first_dealer_hands,
+                        pone_keep_cycle,
+                        dealer_keep_cycle,
+                        dropped_keeps,
+                        initial_first_pone_score,
+                        initial_first_dealer_score,
+                        post_initial_play,
+                        initial_play_actions,
+                        hide_play_actions,
+                    )
+                    if game_simulation_result is not None:
+                        break
+                    rejected_deals += 1
+                    if rejected_deals == 200_000:
+                        raise ValueError(
+                            f"{rejected_deals} deals in a row failed to match"
+                            ' keeps or replay (including "Go") under the selected policy'
+                        )
+            rejected_deals = 0
 
             first_pone_total_points = Points(
                 game_simulation_result.score.first_pone_play
@@ -2527,7 +2577,15 @@ def simulate_games(
                                 > drop_confidence_level
                             )
                         ):
-                            if keep:
+                            # Dropping a side's last keep would leave none to deal.
+                            if keep and any(
+                                tuple(keep) in side
+                                and set(side) - dropped_keeps - {tuple(keep)}
+                                for side in (
+                                    pone_dealt_cards_possible_keeps,
+                                    dealer_dealt_cards_possible_keeps,
+                                )
+                            ):
                                 dropped_keeps.add(tuple(keep))
                             if post_initial:
                                 dropped_initial_plays.add(post_initial)
@@ -4340,6 +4398,8 @@ if __name__ == "__main__":
         try:
             for process in processes:
                 process.join()
+            if any(process.exitcode for process in processes):
+                sys.exit("Simulation worker failed")
         except KeyboardInterrupt:
             sys.exit(0)
 
