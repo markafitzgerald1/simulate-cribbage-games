@@ -59,9 +59,10 @@ V2 excludes later exchanges, traces, hidden hands, suits, board positions,
 per-response point means and distributions, action comparisons, optimality
 claims, confidence thresholds, browser simulation and trainer loading/display.
 
-Re-exporting the pinned fixed-play release produced 885,219 minified bytes and
-270,797 gzip level-9 bytes. Its v1 file was 721,119 minified bytes and 239,250
-gzip bytes. Sizes vary with the observed ranks and counts.
+Re-exporting the November 2026 pinned fixed-play release (`4ef452e2`) produced
+885,219 minified bytes and 270,797 gzip level-9 bytes. Its v1 file was 721,119
+minified bytes and 239,250 gzip bytes. Sizes vary with the observed ranks and
+counts.
 
 ## Migration from version 1
 
@@ -110,12 +111,13 @@ missing key/file, or rejected pairing is also unavailable. Measured zeros with
 `n >= 2` remain numeric zero. Always test null explicitly rather than truthiness.
 
 Means are rounded to three decimal places (nearest, ties to even), with at
-most 0.0005 points of rounding error. Rounded mean zeros have a positive sign,
-including negative means that round to zero. SEs are rounded to two significant
-figures, which preserves positive tiny SEs instead of rounding them to zero
-with a fixed number of decimals. JSON need not retain trailing zeros. Precision
-applies only to this companion; client means and checkpoint statistics retain
-their existing precision. Counts and frequency denominators are never rounded.
+most 0.0005 points of rounding error. Rounded mean zeros and published SE zeros
+have a positive sign, including negative means that round to zero, and readers
+reject negative-zero means. SEs are rounded to two significant figures, which
+preserves positive tiny SEs instead of rounding them to zero with a fixed number
+of decimals. JSON need not retain trailing zeros. Precision applies only to
+this companion; client means and checkpoint statistics retain their existing
+precision. Counts and frequency denominators are never rounded.
 
 `decode_lines(lines_bytes, means_bytes, version=2)` in
 [`artifact_pipeline/play_lines.py`](../artifact_pipeline/play_lines.py) is the
@@ -150,11 +152,14 @@ including lead and response counts and conditional moments.
 and client output paths. Both generators default to v1. The `-v2` basename
 shown above selects v2. Write client means first, hash those exact on-disk
 bytes, then write the minified companion. Report minified bytes and reproducible
-gzip level-9 bytes (`mtime=0`). The generation workflow exports v2 from the
-same measurement after validating v1 and stages both versions in its Actions
-artifact. Fixed-policy bundle verification requires the corresponding schema
-under either standard filename. For custom filenames it uses the document's
-declared schema. It rebuilds the matching companion to verify the contents.
+gzip level-9 bytes (`mtime=0`). Publish the companion, means and uncertainty
+sidecar in the same verified snapshot. Both the play generation workflow and the
+fixed-policy measurement workflow export v2 from the same measurement and stage
+both versions in their Actions artifacts. The generation workflow validates v1
+before exporting v2; the measurement workflow exports v2 and then verifies
+both. Fixed-policy bundle verification requires the corresponding schema under
+either standard filename. For custom filenames it uses the document's declared
+schema. It rebuilds the matching companion to verify the contents.
 
 ## Re-export from saved measurements
 
@@ -180,9 +185,10 @@ to v2 for custom basenames and selects v1 for `expected_play_points.lines.json`.
 ## Release prerequisite
 
 [#289](https://github.com/markafitzgerald1/simulate-cribbage-games/issues/289)
-must land before publishing v2. The existing rolling-release writer can leave
-an incomplete set after an interrupted replacement. Its replacement and
-failure-injection coverage belong to #289.
+is the publisher prerequisite for v2.
+[`publish_release_bundle.py`](../scripts/publish_release_bundle.py) publishes a
+verified snapshot, and the generation workflow gives it the v1 companion only.
+Publishing v2 still needs it added to that asset set.
 
 For the release, use the approved main-branch re-export workflow with the
 protected `play-release` environment. The approval input in the proposed

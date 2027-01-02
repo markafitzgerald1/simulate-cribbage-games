@@ -735,8 +735,21 @@ delta means condition on the opponent lead, including every response. V1 keeps
 the modal reply. V2 exports all observed reply counts in rank order and checks
 that they sum to that lead's count. Retain thin cells with counts and null
 mean/SE, and hash exact client means bytes. Published rounded SEs are not
-checkpoint moments. The generation job stages both schemas. Follow the lines
-contract and the #289 prerequisite before publishing v2 with its paired assets.
+checkpoint moments. The generation and fixed-policy measurement jobs stage both
+schemas, and the release snapshot carries v1. Follow the lines contract before
+publishing v2 with its paired assets. Keep the companion in the same release
+snapshot as its means.
+Both opening lines schemas can carry the same means digest. Verify downloads
+against the generation job's manifest, including the gate summary, before
+publishing so a schema swap or changed reply cannot pass on that digest alone.
+For play generation, verify exact draft and published inventories before
+advancing the channel pointer. Serialize writers and retain prior snapshots
+so readers can finish fetching the release they resolved.
+Extract generated artifacts into a dedicated data directory and run the
+checked-out publisher in isolated Python when the release job has a write token.
+Resolve release write targets through the live main branch. The Actions token
+cannot target historical workflow files that differ from the default branch.
+Record the generation commit in the snapshot notes.
 
 `generate_play_table.py` uses the analytical `E(h +/- c)` solution as its
 initial discard policy, trains a rank-only hidden-information pegging policy by
@@ -1181,7 +1194,16 @@ hash the bytes as they are read, or work from a copy. The solver weights its
 stored average by the player's own earlier choices, so after a card the policy
 never makes the rows are mostly even splits, and following them would charge
 that card for coin-flip play later. For the same reason never read an even
-split there as the solver's advice. A reached decision's payoffs can all be
+split there as the solver's advice. The solve plays every
+action with at least `MIN_PROBABILITY` (0.0001), with regret matching on the
+strategy before the floor, so the walk skips no zero-probability branch. It keeps
+both regret updates for the opponent's replies and the player's own average
+weight going behind a dropped play, but with little weight, so earlier values
+can still dominate. Policies
+published before solver version 3 lack the floor. The floor moves ordinary decisions slightly too,
+but what it is for shows after plays a policy never makes, which exposure
+barely measures, so evaluate those separately, from the same baseline player
+for both solvers. A reached decision's payoffs can all be
 zero, so record reach separately from payoff. Measure the largest real value
 before fixing a stored number's width, and stop rather than clamp above it: a
 draft that capped costs at one byte's 2.54 points hid 5% of them. Keep `native/cfr/src/values.rs`
@@ -1194,4 +1216,11 @@ export that has no fallback. The export keeps every row, including those the
 seat's own zero-count actions cannot reach: the app's review needs a row after
 a player leaves the policy, and the app must replay the solver's event rules
 exactly, since a history recorded differently finds no row. The trainer checked
-its port by enumerating every feasible opponent keep for real shards.
+its port by enumerating every feasible opponent keep for real shards. A measure that compares two policies, such as
+`native/cfr/src/left_on_table.rs` for #305, must fix its opponent and its
+positions from the old policy before the new one exists, or each policy
+grades itself on positions of its own choosing. It shares `seat_values` with
+`values.rs`, so a change to that walk moves both, and its definition changes
+only together with a new "before" figure. A folder of menus left over from
+earlier research can carry the published trees' digest and still differ in
+menus, so compare `cfr-inputs digests` with `digests.json` before measuring.

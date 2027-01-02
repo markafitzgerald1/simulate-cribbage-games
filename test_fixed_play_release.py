@@ -4,8 +4,10 @@ from copy import deepcopy
 import hashlib
 import json
 import os
+import shlex
 from pathlib import Path
 import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -23,7 +25,7 @@ from artifact_pipeline.measure_fixed_play_table import (
     main as measure_main,
 )
 from artifact_pipeline.pegging import canonical_hand_key, get_canonical_hands
-from artifact_pipeline.play_lines import main as export_lines
+from artifact_pipeline.play_lines import decode_lines, main as export_lines
 from artifact_pipeline.test_fixed_policy_fixtures import make_bundle
 from artifact_pipeline.test_six_layer_policy import temporary_directory
 from scripts.run_fixed_play_smoke import main as smoke_main, run_smoke
@@ -214,9 +216,12 @@ class TestFixedPlayRelease(unittest.TestCase):
         release = next(
             step
             for step in jobs["release-artifact"]["steps"]
-            if step.get("name") == "Publish rolling release"
+            if step.get("name") == "Publish play snapshot"
         )
-        self.assertEqual(set(release["with"]["files"].split()), set(names.values()))
+        arguments = release["run"].replace("\\\n", " ").split("--bind")[0].split()
+        notes, *assets = arguments[arguments.index("expected-play-points") + 1 :]
+        self.assertTrue(notes.endswith(".gate.md"), notes)
+        self.assertEqual({Path(asset).name for asset in assets}, set(names.values()))
 
         legacy_bytes, current_bytes = legacy.read_bytes(), current.read_bytes()
         for path, content, wrong_content in (
@@ -248,10 +253,151 @@ class TestFixedPlayRelease(unittest.TestCase):
             self.table["__metadata__"],
         )
 
+    def test_measure_workflow_exports_and_verifies_both_lines(self):
+        repo = Path(__file__).resolve().parent
+        workflow = repo / ".github/workflows/measure-fixed-play.yml"
+        steps = yaml.safe_load(workflow.read_text())["jobs"]["measure"]["steps"]
+        by_name = {step["name"]: step for step in steps if "name" in step}
+        export = by_name["Export and verify companions"]
+        upload = by_name["Preserve the measured table and companions"]
+        self.assertTrue(
+            "expected_play_points.lines-v2.json" in upload["with"]["path"].split()
+        )
+        complete = {}
+        for hand in get_canonical_hands():
+            entry = deepcopy(self.table["A_A_2_9"])
+            for role in ("Pone", "Dealer"):
+                entry[role]["n"] = 13000
+                entry[role]["opening"] = {
+                    str(hand[0]): {
+                        "n": 13000,
+                        "mean": 0.0,
+                        "moment_2": 0.0,
+                        "responses": {str(hand[0]): 13000},
+                    }
+                }
+            complete[canonical_hand_key(hand)] = entry
+        seat = {"mu": 0.2, "se": 0.01}
+        complete["__metadata__"] = {
+            **self.table["__metadata__"],
+            "decision_count_missing_menu_fallback": 0,
+            "decision_count_off_support": 0,
+            "promotion_gate": {
+                "mode": "enforce",
+                "passed": True,
+                "deals": 1000,
+                "Pone": seat,
+                "Dealer": seat,
+                "both_seats": seat,
+            },
+        }
+        full_path = self.root / "expected_play_points.json"
+        means_path = self.root / "expected_play_points.client.json"
+        v1_path = self.root / "expected_play_points.lines.json"
+        v2_path = self.root / "expected_play_points.lines-v2.json"
+        _write_json(str(full_path), complete)
+        _write_json(str(means_path), build_client_table(complete), compact=True)
+        _write_lines(str(v1_path), str(means_path), complete)
+        before_means = means_path.read_bytes()
+        summary_path = self.root / "summary.md"
+        shim = self.root / "shim"
+        shim.mkdir()
+        (shim / "python").write_text(
+            "#!/bin/sh\n"
+            f'{shlex.quote(sys.executable)} "$@" || exit\n'
+            'if [ "$CORRUPT_LINES" != 1 ]; then exit 0; fi\n'
+            'case "$*" in *artifact_pipeline.play_lines*)\n'
+            "  echo '{}' > expected_play_points.lines-v2.json ;;\n"
+            "esac\n"
+        )
+        (shim / "python").chmod(0o755)
+        environment = os.environ | {
+            "CORRUPT_LINES": "0",
+            "PATH": f"{shim}{os.pathsep}{os.environ['PATH']}",
+            "PYTHONPATH": str(repo),
+            "MANIFEST_SHA256": self.pin,
+            "GITHUB_STEP_SUMMARY": str(summary_path),
+        }
+        result = subprocess.run(
+            ["bash", "-o", "errexit", "-c", export["run"]],
+            cwd=self.root,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(means_path.read_bytes(), before_means)
+        self.assertRegex(result.stdout, "Play lines:")
+        decoded_v2 = decode_lines(v2_path.read_bytes(), before_means, version=2)
+        self.assertEqual(decoded_v2["schema"], "expected-play-lines.v2")
+        self.assertEqual(len(decoded_v2["entries"]), 1820)
+        good_v2 = v2_path.read_bytes()
+        v2_path.unlink()
+        corrupted = subprocess.run(
+            ["bash", "-o", "errexit", "-c", export["run"]],
+            cwd=self.root,
+            env=environment | {"CORRUPT_LINES": "1"},
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        v2_path.write_bytes(good_v2)
+        self.assertNotEqual(corrupted.returncode, 0)
+        self.assertRegex(corrupted.stderr, "Invalid lines contract")
+        broken_v2 = json.loads(v2_path.read_bytes())
+        broken_v2["entries"][0][1][0][4] = [[0, 12999]]
+        v2_path.write_text(json.dumps(broken_v2))
+        with self.assertRaisesRegex(ValueError, "sum to the lead count"):
+            verify_bundle(
+                {
+                    "full": full_path,
+                    "means": means_path,
+                    "sidecar": self.root / "expected_play_points.uncertainty.json",
+                    "lines": v2_path,
+                },
+                self.pin,
+                13000,
+            )
+
+    def test_failed_export_preserves_previous_v2(self):
+        previous = self.root / "expected_play_points.lines-v2.json"
+        previous.write_bytes(b"previous")
+        (self.root / "expected_play_points.client.json").write_bytes(b"means")
+        failure = subprocess.CalledProcessError(1, "play_lines")
+        with patch(
+            "scripts.run_fixed_play_smoke.subprocess.run", side_effect=[None, failure]
+        ):
+            with self.assertRaises(subprocess.CalledProcessError):
+                run_smoke(self.root)
+        self.assertEqual(previous.read_bytes(), b"previous")
+
     def test_bounded_offline_cli_and_export(self):
         destination = self.root / "smoke"
+        destination.mkdir()
+        (destination / "expected_play_points.lines-v2.json").write_text("stale")
         with patch("sys.argv", ["smoke", "--output-dir", str(destination)]):
             smoke_main()
+        means = (destination / "expected_play_points.client.json").read_bytes()
+        v2_path = destination / "expected_play_points.lines-v2.json"
+        self.assertTrue(v2_path.is_file())
+        lines_v2 = decode_lines(v2_path.read_bytes(), means, version=2)
+        self.assertEqual(lines_v2["schema"], "expected-play-lines.v2")
+        self.assertEqual(len(lines_v2["entries"]), 21)
+        smoke_pin = json.loads(
+            (destination / "expected_play_points.json").read_bytes()
+        )["__metadata__"]["policy_manifest_sha256"]
+        verify_bundle(
+            {
+                "full": destination / "expected_play_points.json",
+                "means": destination / "expected_play_points.client.json",
+                "sidecar": destination / "expected_play_points.uncertainty.json",
+                "lines": v2_path,
+            },
+            smoke_pin,
+        )
         args = ["verify", "--policy-manifest-sha256", self.pin]
         for name, path in self.paths.items():
             args.extend([f"--{name}", str(path)])
@@ -275,6 +421,15 @@ class TestFixedPlayRelease(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(ValueError, "lost measured"):
                     run_smoke(original)
+            with patch(
+                "scripts.run_fixed_play_smoke.decode_sidecar",
+                return_value={"record_groups": {"totals": {"record_count": 42}}},
+            ), patch(
+                "scripts.run_fixed_play_smoke.decode_lines",
+                side_effect=[{"entries": [None] * 21}, {"entries": []}],
+            ):
+                with self.assertRaisesRegex(ValueError, "lost measured"):
+                    run_smoke(original)
             sidecar = {
                 "record_groups": {"totals": {"record_count": 42}},
                 "provenance": {"decision_count_trained": 0},
@@ -287,6 +442,13 @@ class TestFixedPlayRelease(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(ValueError, "never exercised"):
                     run_smoke(original)
+        with patch("scripts.run_fixed_play_smoke.subprocess.run"), patch(
+            "pathlib.Path.read_bytes", side_effect=[b"{}", b"{}", b"changed"]
+        ), patch(
+            "scripts.run_fixed_play_smoke.make_bundle", return_value=self.manifest
+        ):
+            with self.assertRaisesRegex(ValueError, "Client means changed"):
+                run_smoke(original)
 
     def test_checkpoint_cli_alias_and_timestamp_guards(self):
         base = [

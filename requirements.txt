@@ -22,7 +22,7 @@ diskcache==5.6.3
     # via -r requirements.in
 distlib==0.4.3
     # via virtualenv
-filelock==3.29.6
+filelock==4.3.0
     # via
     #   python-discovery
     #   virtualenv

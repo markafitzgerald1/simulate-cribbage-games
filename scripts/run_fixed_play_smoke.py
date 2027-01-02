@@ -1,4 +1,4 @@
-"""Exercise the bounded fixed-policy CLI and all four export paths offline."""
+"""Exercise the bounded fixed-policy CLI and all five export paths offline."""
 
 import argparse
 import hashlib
@@ -50,16 +50,41 @@ def run_smoke(output_dir: Path) -> None:
         for flag, path in paths.items():
             command.extend([f"--{flag}", str(path)])
         subprocess.run(command, check=True)
-    means = paths["client-output"].read_bytes()
-    sidecar = decode_sidecar(paths["uncertainty-output"].read_bytes(), means)
-    lines = decode_lines(paths["lines-output"].read_bytes(), means)
-    if (
-        sidecar["record_groups"]["totals"]["record_count"] != 42
-        or len(lines["entries"]) != 21
-    ):
-        raise ValueError("Bounded export lost measured cells")
-    if sidecar["provenance"]["decision_count_trained"] <= 0:
-        raise ValueError("Bounded fixture never exercised the supplied mixed policy")
+        means = paths["client-output"].read_bytes()
+        lines_v2_path = Path(directory) / "expected_play_points.lines-v2.json"
+        subprocess.run(
+            [
+                sys.executable,
+                "-S",
+                "-m",
+                "artifact_pipeline.play_lines",
+                "--full",
+                str(paths["output"]),
+                "--means",
+                str(paths["client-output"]),
+                "--sidecar",
+                str(paths["uncertainty-output"]),
+                "--output",
+                str(lines_v2_path),
+            ],
+            check=True,
+        )
+        if paths["client-output"].read_bytes() != means:
+            raise ValueError("Client means changed during v2 export")
+        sidecar = decode_sidecar(paths["uncertainty-output"].read_bytes(), means)
+        lines = decode_lines(paths["lines-output"].read_bytes(), means)
+        lines_v2 = decode_lines(lines_v2_path.read_bytes(), means, version=2)
+        if (
+            sidecar["record_groups"]["totals"]["record_count"] != 42
+            or len(lines["entries"]) != 21
+            or len(lines_v2["entries"]) != 21
+        ):
+            raise ValueError("Bounded export lost measured cells")
+        if sidecar["provenance"]["decision_count_trained"] <= 0:
+            raise ValueError(
+                "Bounded fixture never exercised the supplied mixed policy"
+            )
+        lines_v2_path.replace(output_dir / lines_v2_path.name)
     print("Fixed-policy bounded CLI: 42 cells, all companions paired")
 
 
