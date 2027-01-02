@@ -244,9 +244,10 @@ so nothing reads the release until someone updates that copy.
 
 The run shares the `expected-play-points-release` concurrency group with
 `generate-play-artifact.yml` and the sidecar backfill, from its first check
-until the end of its publication. `generate-play-artifact.yml` has no schedule,
-so it cannot replace the fixed-policy table with a rollout-trained or heuristic
-one by itself; a manual run on main replaces it only with `replace_release`.
+until the end of its publication. `generate-play-artifact.yml` does not write
+these files: a manual run on main with `replace_release` publishes its own
+snapshot and moves `expected-play-points-current`, leaving the files here as
+they are.
 Every job that can write the release waits for the `play-release` environment. A
 re-run keeps its original workflow file and a dispatch uses the one on its
 branch, so never re-run or dispatch either of them from before this change.

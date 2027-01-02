@@ -152,14 +152,14 @@ including lead and response counts and conditional moments.
 and client output paths. Both generators default to v1. The `-v2` basename
 shown above selects v2. Write client means first, hash those exact on-disk
 bytes, then write the minified companion. Report minified bytes and reproducible
-gzip level-9 bytes (`mtime=0`). Both the play generation workflow and the
+gzip level-9 bytes (`mtime=0`). Publish the companion, means and uncertainty
+sidecar in the same verified snapshot. Both the play generation workflow and the
 fixed-policy measurement workflow export v2 from the same measurement and stage
 both versions in their Actions artifacts. The generation workflow validates v1
 before exporting v2; the measurement workflow exports v2 and then verifies
-both. Fixed-policy
-bundle verification requires the corresponding schema under either standard
-filename. For custom filenames it uses the document's declared schema. It
-rebuilds the matching companion to verify the contents.
+both. Fixed-policy bundle verification requires the corresponding schema under
+either standard filename. For custom filenames it uses the document's declared
+schema. It rebuilds the matching companion to verify the contents.
 
 ## Re-export from saved measurements
 
@@ -185,9 +185,10 @@ to v2 for custom basenames and selects v1 for `expected_play_points.lines.json`.
 ## Release prerequisite
 
 [#289](https://github.com/markafitzgerald1/simulate-cribbage-games/issues/289)
-must land before publishing v2. The existing rolling-release writer can leave
-an incomplete set after an interrupted replacement. Its replacement and
-failure-injection coverage belong to #289.
+is the publisher prerequisite for v2.
+[`publish_release_bundle.py`](../scripts/publish_release_bundle.py) publishes a
+verified snapshot, and the generation workflow gives it the v1 companion only.
+Publishing v2 still needs it added to that asset set.
 
 For the release, use the approved main-branch re-export workflow with the
 protected `play-release` environment. The approval input in the proposed
