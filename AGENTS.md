@@ -298,6 +298,25 @@ early stopping, and make the confidence criterion explicit. Reserve full
 long-running convergence for published artifact generation or CI gates that are
 clearly documented as expensive.
 
+To see whether any test would catch a broken version of your Python changes,
+run the mutation report (issue #301). CI runs the same command on each pull
+request in `mutation-tests.yml`, against the base it merges into:
+
+```sh
+python scripts/mutate_changed_lines.py --base origin/main
+```
+
+It breaks one thing at a time on the changed lines, or undoes one changed hunk,
+in temporary copies of the checkout, runs the test modules that execute those
+lines, and lists the survivors. It measures every test module first, so even a
+small change takes several minutes. It never fails the build, and some
+survivors cannot change behavior. It covers neither Rust nor TypeScript, nor
+the slow analytical tests. A test module that fails on any edit of a file, such
+as a source identity check, is named and not counted for that file. Coverage
+measurement of child processes breaks the legacy golden suite, so a module that
+fails under it gets its verdict from a second run without coverage; keep that
+fallback, or the golden files silently stop counting.
+
 Maintain or improve test coverage for changed Python behavior. Bug fixes require
 a regression test unless the fix is documentation-only or the behavior is
 impractical to exercise in the current test harness. New simulator options,
