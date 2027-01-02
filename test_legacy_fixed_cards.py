@@ -5,7 +5,7 @@ import io
 import itertools
 import random
 import unittest
-from typing import Any, List, Tuple, cast
+from typing import Any, List, Set, Tuple, cast
 from unittest.mock import patch
 
 import simulate_cribbage_games as sim
@@ -18,11 +18,15 @@ class TestLaterHandsUseTheWholeDeck(unittest.TestCase):
         starter = sim.Card.from_string("2H")
         fixed = PONE_DEALT + [starter]
         draws: List[Tuple[int, int]] = []
+        populations: List[Set[Any]] = []
+        samples: List[List[Any]] = []
         sample = random.sample
 
         def recording_sample(population, k):
             draws.append((len(population), k))
-            return sample(population, k)
+            populations.append(set(population))
+            samples.append(sample(population, k))
+            return samples[-1]
 
         with patch.object(random, "sample", recording_sample):
             with contextlib.redirect_stdout(io.StringIO()):
@@ -64,6 +68,12 @@ class TestLaterHandsUseTheWholeDeck(unittest.TestCase):
 
         # Hand 1 deals the unspecified six; each later hand deals twelve and cuts.
         self.assertEqual(draws, [(45, 6), (52, 12), (40, 1), (52, 12), (40, 1)])
+        # The sizes alone would pass a deck of the wrong cards.
+        for deal in (1, 3):
+            self.assertEqual(populations[deal], sim.DECK_SET)
+            self.assertEqual(
+                populations[deal + 1], sim.DECK_SET.difference(samples[deal])
+            )
 
 
 if __name__ == "__main__":
