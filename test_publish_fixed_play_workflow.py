@@ -441,12 +441,33 @@ class PublishFixedPlayWorkflowTest(unittest.TestCase):
             {"name": line[66:], "digest": f"sha256:{line[:64]}", "state": "uploaded"}
             for line in DIGESTS.read_text(encoding="utf-8").splitlines()
         ]
-        self.assertEqual(self.run_with_api(step, {"assets": assets}), 0)
-        changed = [{**assets[0], "digest": "sha256:" + "0" * 64}, *assets[1:]]
-        for response in (assets[:-1], changed, [*assets, assets[0]]):
-            self.assertNotEqual(self.run_with_api(step, {"assets": response}), 0)
+        body = json.dumps({"tag": "snapshot-1", "assets": {}})
+        (self.folder / "pointer.json").write_text(json.dumps({"body": body}))
+        # Answers only the pointer and the snapshot it names, applying --jq as
+        # gh does, so a wrong lookup fails.
+        stub = self.folder / "gh"
+        stub.write_text(
+            "#!/bin/sh\n"
+            'here="$(dirname "$0")"\n'
+            'case "$*" in\n'
+            '  "api repos/o/r/releases/tags/expected-play-points-current --jq "*)\n'
+            '    jq -r "$4" "$here/pointer.json" ;;\n'
+            '  "api repos/o/r/releases/tags/snapshot-1") cat "$here/response.json" ;;\n'
+            "  *) exit 1 ;;\n"
+            "esac\n"
+        )
+        stub.chmod(0o755)
+        path = f"{self.folder}{os.pathsep}{os.environ['PATH']}"
 
-    @unittest.skipUnless(shutil.which("sha256sum"), "needs sha256sum")
+        def run(found: list) -> int:
+            (self.folder / "response.json").write_text(json.dumps({"assets": found}))
+            return self.run_step(step, ROOT, PATH=path)
+
+        self.assertEqual(run(assets), 0)
+        changed = [{**assets[0], "digest": "sha256:" + "0" * 64}, *assets[1:]]
+        for found in (assets[:-1], changed, [*assets, assets[0]]):
+            self.assertNotEqual(run(found), 0)
+
     def test_the_digest_step_rejects_a_changed_or_missing_file(self) -> None:
         # Catches a check that reads the wrong folder or ignores a mismatch.
         (self.folder / "examples").mkdir()

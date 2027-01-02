@@ -164,9 +164,11 @@ schema. It rebuilds the matching companion to verify the contents.
 ## Re-export from saved measurements
 
 Use the full table, client means and uncertainty sidecar from the same
-published measurement. Verify the four original asset digests against the
-[fixed-play release pins](../examples/fixed-play-release.sha256) when using
-that release. Run the read-only exporter from a reviewed checkout and write to
+published measurement. When using the pinned one, verify the four measured
+files against the
+[fixed-play release pins](../examples/fixed-play-release.sha256) with
+`sha256sum --check --ignore-missing`, because the fifth pin is the v2 file
+this export makes, and check all five after it. Run the read-only exporter from a reviewed checkout and write to
 a new local path:
 
 ```sh
