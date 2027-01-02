@@ -153,6 +153,25 @@ pub fn build_game(
     }
 }
 
+/// Two Pone and two Dealer hands that share a rank, so each seat has decisions
+/// with several deals behind them, and a four of a kind for each seat, which
+/// never has a decision. The weights all differ.
+pub fn shared() -> Small {
+    build_game(
+        &[[0, 4, 9, 12], [0, 3, 6, 10], [7, 7, 7, 7]],
+        &[[1, 4, 7, 11], [1, 5, 5, 9], [12, 12, 12, 12]],
+        |i, j| (3 + i + 5 * j) as u64,
+    )
+}
+
+/// A baseline on `shared` solved long enough that both seats leave plays
+/// unmade, and a different policy to judge against it.
+pub fn two_policies(small_game: &Small) -> (Vec<u16>, Vec<u16>) {
+    let game = small_game.game();
+    let after = |iterations| solve(small_game, 2, iterations).rounded(&game);
+    (after(64), after(1))
+}
+
 pub fn solve(small_game: &Small, threads: usize, iterations: u32) -> Solver {
     let game = small_game.game();
     let action_count = usize::try_from(small_game.menus.actions).unwrap();
