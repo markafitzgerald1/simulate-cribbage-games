@@ -11,7 +11,7 @@ name: Export pegging policy shards
 # separate, later release decision. docs/policy-shards.md is the format.
 #
 # The input is the bundle run and manifest digest committed together in
-# examples/fixed-play-inputs.json, the same pins the measured table used.
+# examples/fixed-play-inputs.json.
 
 on:
   workflow_dispatch:

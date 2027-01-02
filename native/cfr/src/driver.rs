@@ -160,8 +160,9 @@ fn field<'a>(json: &'a str, name: &str) -> Option<&'a str> {
 /// The solver's arithmetic version. Raise it whenever a change alters what
 /// an iteration adds to the saved regrets or averages, so that a checkpoint
 /// saved by older code is refused instead of mixed with newer iterations.
-/// Version 2 averages Dealer's strategy from before its update.
-pub const SOLVER_VERSION: u32 = 2;
+/// Version 2 averages Dealer's strategy from before its update. Version 3
+/// plays every action with at least `solve::MIN_PROBABILITY`.
+pub const SOLVER_VERSION: u32 = 3;
 
 /// The input identity a checkpoint is bound to: the prior's SHA-256 and the
 /// menu and tree folder digests. [`run`] adds the solver version to it.
